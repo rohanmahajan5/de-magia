@@ -88,8 +88,8 @@ const TUTORIAL: { on: string; text: string }[] = [
   { on: 'inventory', text: 'Press <kbd>I</kbd> for the inventory. Click abilities there to choose which spells <kbd>Right click</kbd> cycles through.' },
   { on: 'lock', text: 'Click <kbd>Middle mouse</kbd> to lock on to the enemy. Click again to release.' },
   { on: 'duel-enter', text: 'Near the duelist, press <kbd>E</kbd> (or <kbd>Middle mouse</kbd>) to enter <strong>1:1 Duel</strong> mode. Press <kbd>E</kbd> again or back away to leave.' },
-  { on: 'duel-attack', text: 'In 1:1 Duel, flick the mouse left, up or right and click <kbd>Left click</kbd> to attack in that lane (hold for heavy). Two attacks in the same lane clash.' },
-  { on: 'duel-block', text: 'Flick into an incoming lane and press <kbd>Right click</kbd> just before impact for a timed block or parry. Nothing persists once the action ends.' },
+  { on: 'duel-attack', text: 'In 1:1 Duel, hold <kbd>Left click</kbd> to charge at the centre, drag slightly left / up / right to pick a lane, and release to strike (release at the centre to cancel). Two attacks in the same lane clash.' },
+  { on: 'duel-block', text: 'Hold <kbd>Right click</kbd> and drag into an incoming lane just before impact for a timed block or parry (release at the centre to cancel). Nothing persists once the action ends.' },
 ];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
 
@@ -1583,6 +1583,7 @@ async function init(): Promise<void> {
     rmbHeld = false;
     lmbDownAt = -1;
     closeWheel(false);
+    duelMode.cancelGestures();
     lastMouseX = lastMouseY = null;
   });
   document.documentElement.addEventListener('mouseleave', () => {

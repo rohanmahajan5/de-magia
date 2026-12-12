@@ -55,6 +55,11 @@ export const ENGAGE_RANGE = 8.5;
 export const AUTO_ENGAGE_RANGE = 6.5;
 export const DISENGAGE_RANGE = 11.5;
 
+export const DRAG_THRESHOLD = 18;
+export const DRAG_CANCEL_RADIUS = 12;
+export const DRAG_MAX_RADIUS = 34;
+export const BLOCK_DRAG_THRESHOLD = 16;
+
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
@@ -187,6 +192,20 @@ export class LaneFighter {
     this.aiRelease = Infinity;
     this.chainCount = 0;
     this.flash = 0;
+  }
+
+  /** Discrete attack thrown into a chosen lane after drag-to-lane + hold charge. */
+  throwAttack(lane: Lane, holdMs: number): boolean {
+    if (this.dead || this.state !== 'idle') return false;
+    const heavy = holdMs >= this.T.holdMs;
+    this.beginAttack(lane, heavy, false);
+    const a = this.attack!;
+    a.decided = true;
+    a.heavy = heavy;
+    a.held = false;
+    a.chargeT = heavy ? Math.min(this.T.maxChargeMs, Math.max(0, holdMs - this.T.holdMs)) : 0;
+    this.spend(heavy ? 16 : 8);
+    return true;
   }
 
   /** Discrete attack pressed in one lane (tap = light, hold = heavy). */
@@ -1046,10 +1065,19 @@ export class DuelEngagement {
   private enemyRig: DuelRigDriver;
   private lockRing: THREE.Mesh;
 
-  private flick = new THREE.Vector2();
-  private lastFlickLane: Lane = 'top';
-  private recentFlickLane: Lane | null = null;
-  private recentFlickT = 0;
+  readonly attackGesture = {
+    active: false,
+    dx: 0,
+    dy: 0,
+    lane: null as Lane | null,
+    chargeMs: 0,
+  };
+  readonly blockGesture = {
+    active: false,
+    dx: 0,
+    dy: 0,
+    fired: false,
+  };
 
   private hitstop = 0;
   private shake = 0;
@@ -1063,6 +1091,11 @@ export class DuelEngagement {
   private staminaFill: HTMLDivElement;
   private calloutEl: HTMLDivElement;
   private vignetteEl: HTMLDivElement;
+  private gestureEl: HTMLDivElement;
+  private gestureCharge: HTMLDivElement;
+  private gestureDot: HTMLDivElement;
+  private gestureLbl: HTMLDivElement;
+  private gestureDirs: Record<Lane, HTMLSpanElement>;
 
   private fwd = new THREE.Vector3();
   private right = new THREE.Vector3();
@@ -1095,12 +1128,29 @@ export class DuelEngagement {
     this.lockRing.renderOrder = 3;
     o.scene.add(this.lockRing);
 
-    this.badgeEl = makeEl('div', 'duel-mode-badge', '1v1 Duel · Flick + <kbd>LMB</kbd> Attack · <kbd>RMB</kbd> Block · <kbd>E</kbd> Leave');
+    this.badgeEl = makeEl(
+      'div',
+      'duel-mode-badge',
+      '1v1 Duel · Hold <kbd>LMB</kbd> + Drag Attack · <kbd>RMB</kbd> + Drag Block · <kbd>E</kbd> Leave',
+    );
     this.promptEl = makeEl('div', 'duel-mode-prompt', 'Press <kbd>E</kbd> or <kbd>MMB</kbd> to enter 1:1 Duel');
     this.staminaEl = makeEl('div', 'duel-mode-stamina', '<div class="st-track"><div class="st-fill"></div></div>');
     this.staminaFill = this.staminaEl.querySelector('.st-fill')!;
     this.calloutEl = makeEl('div', 'duel-mode-callout');
     this.vignetteEl = makeEl('div', 'duel-mode-vignette');
+    this.gestureEl = makeEl(
+      'div',
+      'duel-mode-gesture',
+      '<div class="dg-ring"></div><div class="dg-charge"></div><div class="dg-center"></div><span class="dg-dir left">L</span><span class="dg-dir top">T</span><span class="dg-dir right">R</span><div class="dg-dot"></div><div class="dg-lbl"></div>',
+    );
+    this.gestureCharge = this.gestureEl.querySelector('.dg-charge')!;
+    this.gestureDot = this.gestureEl.querySelector('.dg-dot')!;
+    this.gestureLbl = this.gestureEl.querySelector('.dg-lbl')!;
+    this.gestureDirs = {
+      left: this.gestureEl.querySelector('.dg-dir.left')!,
+      top: this.gestureEl.querySelector('.dg-dir.top')!,
+      right: this.gestureEl.querySelector('.dg-dir.right')!,
+    };
 
     const onEvent = (e: LaneEvent) => this.handleEvent(e);
     this.player.emit = onEvent;
@@ -1127,9 +1177,7 @@ export class DuelEngagement {
     this.player.reset(p.x, p.y, p.z, playerYaw, this.o.getPlayerHp());
     this.foe.reset(e.x, e.y, e.z, this.o.enemyRoot.rotation.y, this.o.getEnemyHp());
     this.ai.reset();
-    this.flick.set(0, 0);
-    this.recentFlickLane = null;
-    this.recentFlickT = 0;
+    this.cancelGestures();
     this.hitstop = 0;
     this.shake = 0;
     this.o.setEnemyExternalDuel(true);
@@ -1148,6 +1196,7 @@ export class DuelEngagement {
     if (!this.active) return;
     this.active = false;
     if (manual) this.manualDisengageCooldown = 1.6;
+    this.cancelGestures();
     this.player.releaseAttack();
     this.playerRig.deactivate();
     this.enemyRig.deactivate();
@@ -1177,38 +1226,104 @@ export class DuelEngagement {
     }
   }
 
-  /** Mouse motion in duel mode: updates transient flick direction (no persistent guard). */
+  cancelGestures(): void {
+    this.attackGesture.active = false;
+    this.attackGesture.dx = 0;
+    this.attackGesture.dy = 0;
+    this.attackGesture.lane = null;
+    this.attackGesture.chargeMs = 0;
+    this.blockGesture.active = false;
+    this.blockGesture.dx = 0;
+    this.blockGesture.dy = 0;
+    this.blockGesture.fired = false;
+    this.gestureEl.classList.remove('on', 'heavy', 'block');
+  }
+
+  /** Mouse motion in duel mode: drags the active attack/block marker into a lane (camera stays locked). */
   onMouseMove(dx: number, dy: number): void {
     if (!this.active) return;
-    this.flick.x += dx;
-    this.flick.y += dy;
-    if (this.flick.length() > 16) {
-      const dir = this.vecToLane(this.flick.x, this.flick.y);
-      this.lastFlickLane = dir;
-      this.recentFlickLane = dir;
-      this.recentFlickT = 0.28;
-      this.flick.set(0, 0);
+    if (this.attackGesture.active) {
+      const g = this.attackGesture;
+      g.dx += dx;
+      g.dy += dy;
+      const len = Math.hypot(g.dx, g.dy);
+      if (len > DRAG_MAX_RADIUS) {
+        const s = DRAG_MAX_RADIUS / len;
+        g.dx *= s;
+        g.dy *= s;
+      }
+      g.lane = this.dragToLane(g.dx, g.dy, DRAG_THRESHOLD, g.lane);
+      this.syncGestureHud();
+    }
+    if (this.blockGesture.active && !this.blockGesture.fired) {
+      const b = this.blockGesture;
+      b.dx += dx;
+      b.dy += dy;
+      const len = Math.hypot(b.dx, b.dy);
+      if (len > DRAG_MAX_RADIUS) {
+        const s = DRAG_MAX_RADIUS / len;
+        b.dx *= s;
+        b.dy *= s;
+      }
+      const lane = this.dragToLane(b.dx, b.dy, BLOCK_DRAG_THRESHOLD, null);
+      if (lane) {
+        b.fired = true;
+        b.active = false;
+        if (this.player.startBlock(lane)) {
+          this.o.onTutorialEvent('duel-block');
+        }
+      }
+      this.syncGestureHud();
     }
   }
 
-  onMouseDown(button: number, timeStamp = performance.now()): void {
+  onMouseDown(button: number, _timeStamp = performance.now()): void {
     if (!this.active) return;
     this.sfx.unlock();
-    const lane = this.consumeFlickLane();
     if (button === 0) {
-      if (this.player.pressAttack(lane, timeStamp)) {
-        this.o.onTutorialEvent('duel-attack');
-      }
+      this.blockGesture.active = false;
+      this.attackGesture.active = true;
+      this.attackGesture.dx = 0;
+      this.attackGesture.dy = 0;
+      this.attackGesture.lane = null;
+      this.attackGesture.chargeMs = 0;
+      this.syncGestureHud();
     } else if (button === 2) {
-      if (this.player.startBlock(lane)) {
-        this.o.onTutorialEvent('duel-block');
-      }
+      // Pressing RMB cancels any in-progress attack charge so you can immediately block.
+      this.attackGesture.active = false;
+      this.attackGesture.lane = null;
+      this.attackGesture.chargeMs = 0;
+      this.blockGesture.active = true;
+      this.blockGesture.dx = 0;
+      this.blockGesture.dy = 0;
+      this.blockGesture.fired = false;
+      this.syncGestureHud();
     }
   }
 
-  onMouseUp(button: number, timeStamp = performance.now()): void {
+  onMouseUp(button: number, _timeStamp = performance.now()): void {
     if (!this.active) return;
-    if (button === 0) this.player.releaseAttack(timeStamp);
+    if (button === 0 && this.attackGesture.active) {
+      const lane = this.attackGesture.lane;
+      const holdMs = this.attackGesture.chargeMs;
+      this.attackGesture.active = false;
+      this.attackGesture.dx = 0;
+      this.attackGesture.dy = 0;
+      this.attackGesture.lane = null;
+      this.attackGesture.chargeMs = 0;
+      this.syncGestureHud();
+      if (lane) {
+        if (this.player.throwAttack(lane, holdMs)) {
+          this.o.onTutorialEvent('duel-attack');
+        }
+      }
+    } else if (button === 2) {
+      this.blockGesture.active = false;
+      this.blockGesture.dx = 0;
+      this.blockGesture.dy = 0;
+      this.blockGesture.fired = false;
+      this.syncGestureHud();
+    }
   }
 
   triggerDodge(): void {
@@ -1216,23 +1331,48 @@ export class DuelEngagement {
     this.player.dodge(this.player.move.lengthSq() > 0.01 ? this.player.move : new THREE.Vector3());
   }
 
-  private vecToLane(x: number, y: number): Lane {
-    const ax = Math.abs(x);
-    if (-y > ax * 0.85) return 'top';
-    return x < 0 ? 'left' : 'right';
+  private dragToLane(dx: number, dy: number, threshold: number, current: Lane | null): Lane | null {
+    const len = Math.hypot(dx, dy);
+    if (len < DRAG_CANCEL_RADIUS) return null;
+    if (len < threshold) return current;
+    // Dragging straight down returns to cancel zone.
+    if (dy > threshold * 0.7 && dy > Math.abs(dx) * 1.1) return null;
+    const ax = Math.abs(dx);
+    if (-dy > ax * 0.85) return 'top';
+    return dx < 0 ? 'left' : 'right';
   }
 
-  private consumeFlickLane(): Lane {
-    if (this.flick.length() > 8) {
-      const dir = this.vecToLane(this.flick.x, this.flick.y);
-      this.lastFlickLane = dir;
-      this.recentFlickLane = dir;
-      this.recentFlickT = 0.28;
-      this.flick.set(0, 0);
-      return dir;
+  private syncGestureHud(): void {
+    const ag = this.attackGesture;
+    const bg = this.blockGesture;
+    const showAttack = ag.active;
+    const showBlock = !showAttack && bg.active && !bg.fired;
+    this.gestureEl.classList.toggle('on', showAttack || showBlock);
+    if (!showAttack && !showBlock) return;
+
+    const dx = showAttack ? ag.dx : bg.dx;
+    const dy = showAttack ? ag.dy : bg.dy;
+    this.gestureDot.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
+
+    const T = this.tuning;
+    const heavy = showAttack && ag.chargeMs >= T.holdMs;
+    const maxHold = T.holdMs + T.maxChargeMs;
+    const pct = showAttack ? clamp01(ag.chargeMs / maxHold) : 0;
+    this.gestureEl.classList.toggle('heavy', heavy);
+    this.gestureEl.classList.toggle('block', showBlock);
+    this.gestureCharge.style.background = showAttack
+      ? `conic-gradient(${heavy ? '#ffd35a' : '#ff8c66'} ${(pct * 360).toFixed(1)}deg, rgba(255,255,255,0.12) 0deg)`
+      : 'none';
+
+    const lane = showAttack ? ag.lane : null;
+    for (const d of DIRS) this.gestureDirs[d].classList.toggle('active', lane === d);
+    if (showBlock) {
+      this.gestureLbl.textContent = 'BLOCK · DRAG L / U / R';
+    } else if (!lane) {
+      this.gestureLbl.textContent = heavy ? 'CHARGED · DRAG OR CANCEL' : 'DRAG L / U / R · CENTER CANCELS';
+    } else {
+      this.gestureLbl.textContent = heavy ? `HEAVY ${lane.toUpperCase()}` : `LIGHT ${lane.toUpperCase()}`;
     }
-    if (this.recentFlickT > 0 && this.recentFlickLane) return this.recentFlickLane;
-    return this.lastFlickLane;
   }
 
   private callout(text: string, color: string): void {
@@ -1313,9 +1453,12 @@ export class DuelEngagement {
       dt *= 0.05;
     }
 
-    // Decay transient mouse flick
-    this.flick.multiplyScalar(Math.exp(-12 * rawDt));
-    if (this.recentFlickT > 0) this.recentFlickT = Math.max(0, this.recentFlickT - rawDt);
+    // Advance attack charge continuously while LMB is held (in center or in a lane)
+    if (this.attackGesture.active) {
+      const maxHold = this.tuning.holdMs + this.tuning.maxChargeMs;
+      this.attackGesture.chargeMs = Math.min(maxHold, this.attackGesture.chargeMs + rawDt * 1000);
+      this.syncGestureHud();
+    }
 
     // Duel stepping movement relative to the duel camera
     this.o.camera.getWorldDirection(this.fwd).setY(0).normalize();
@@ -1361,8 +1504,7 @@ export class DuelEngagement {
     this.enemyRig.update(dt, this.foe);
 
     // Update 3D lanes in the space between the fighters & sparks
-    const hint = this.recentFlickT > 0 ? this.recentFlickLane : null;
-    this.lanes.update(rawDt, this.player, this.foe, hint, this.active);
+    this.lanes.update(rawDt, this.player, this.foe, null, this.active);
     this.sparks.update(rawDt);
 
     // Lock-on ring under opponent
