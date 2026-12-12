@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: screen effects and lighting</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #10131a; font-family: system-ui, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      #hud { position: fixed; left: 12px; bottom: 10px; color: #fff; font-size: 12px; line-height: 1.45;
+        text-shadow: 0 1px 2px #000; pointer-events: none; max-width: 60vw; white-space: pre-wrap; }
+      #hud b { font-size: 14px; }
+      #hud .warn { color: #ffd27a; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <script type="module" src="/src/lab/postfx/main.ts"></script>
+  </body>
+</html>
