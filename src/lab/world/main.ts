@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadHeightfield } from '../terrain/heightfield';
 import { loadTextureArray, makeTerrainMaterial, terrainGlobals, type LayerDef } from '../terrain/terrainMaterial';
 import { inhouse } from '../vegetation/assets';
@@ -16,6 +15,7 @@ import { FxRunner, type FxHandle } from './fx';
 import { WorldPost, type PostQuality } from './post';
 import type { PostPipeline } from '../vfx/core/post';
 import { WeaponsRig, type CharId, type Weapon, type WeaponPoseInput } from './weapons';
+import { createDuelist } from './enemy';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
@@ -920,32 +920,23 @@ async function init(): Promise<void> {
     }
   }
 
-  // Target sparring dummy on the meadow (cloned BEFORE attaching player weapons)
-  const dummyBody = SkeletonUtils.clone(body);
   const weapons = new WeaponsRig({ body, vita, swordScene: swordGltf.scene, staffScene: staffGltf.scene });
-  dummyBody.traverse((n) => {
-    const m = n as THREE.Mesh;
-    if (m.isMesh) {
-      m.visible = true;
-      m.material = new THREE.MeshStandardMaterial({ color: 0xb85c48, roughness: 0.72 });
-    }
+  // Enemy duelist (enemy.ts): approaches, circles, telegraphs, blocks/dodges; owns the player HP bar
+  const duel = await createDuelist({
+    scene, camera, clips: allClips, heightAt, player, hpFill,
+    spawn: new THREE.Vector3(originX, 0, originZ + 7.5),
+    onPlayerHit: (_dmg, heavy, from) => {
+      attackT = -1;
+      attackOnHit = null;
+      anim.playOnce(heavy ? 'Hit_Knockback' : Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', heavy ? 1.2 : 1, 0.05);
+      vel.subVectors(player.position, from).setY(0).setLength(heavy ? 4.5 : 1.8);
+    },
+    onPlayerGuard: (parried) => anim.playOnce('Sword_Block', parried ? 1.8 : 1.4, 0.05),
+    onPlayerDown: () => anim.playOnce('Death01', 1, 0.1, () => anim.playOnce('LayToIdle', 1, 0.2)),
+    impact: (pos, blocked) => impactAt(pos, blocked ? 0xfff2d0 : 0xff7a2e, 0.7),
+    sfx: (k) => (k === 'swing' ? playWhoosh(0.55) : k === 'parry' || k === 'cast' ? playSpellCast(k === 'parry') : playHit(k !== 'hurt')),
   });
-  const dummy = new THREE.Group();
-  dummy.add(dummyBody);
-  const dummyHit = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.48, 0.48, 1.85, 12),
-    new THREE.MeshBasicMaterial({ visible: false })
-  );
-  dummyHit.position.y = 0.92;
-  dummy.add(dummyHit);
-  const dx0 = originX;
-  const dz0 = originZ + 7.5;
-  dummy.position.set(dx0, heightAt(dx0, dz0), dz0);
-  dummy.rotation.y = Math.PI;
-  scene.add(dummy);
-  const dummyAnim = new Animator(dummyBody, allClips);
-  dummyAnim.setLoco('Idle_Loop');
-  let dummyHp = 100;
+  const dummy = duel.root;
   let dummyDown = 0;
 
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
@@ -955,16 +946,11 @@ async function init(): Promise<void> {
   }
 
   function hitDummy(dmg: number, heavy = false): void {
-    if (dummyDown > 0) return;
-    playHit(heavy);
-    impactAt(new THREE.Vector3(dummy.position.x, dummy.position.y + 1.15, dummy.position.z), MOODS[currentMood].spellColor, heavy ? 0.75 : 0.5);
-    dummyHp = Math.max(0, dummyHp - dmg);
-    hpFill.style.width = `${dummyHp}%`;
-    if (dummyHp <= 0) {
-      dummyDown = 4;
-      dummyAnim.playOnce('Death01', 1, 0.1);
-      if (locked) locked = false;
-    } else dummyAnim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
+    const r = duel.hit(dmg, heavy);
+    if (r === 'none' || r === 'dodged') return;
+    playHit(heavy || r === 'blocked');
+    impactAt(duel.chest(), r === 'blocked' ? 0xfff2d0 : MOODS[currentMood].spellColor, heavy ? 0.75 : 0.5);
+    if (duel.down && locked) locked = false;
   }
 
   // Input & combat state
@@ -1405,7 +1391,7 @@ async function init(): Promise<void> {
       updateWheel();
       return;
     }
-    if (!active || invOpen || (locked && !aiming && !stance)) return;
+    if (!active || invOpen || (locked && !aiming)) return;
     const sens = aiming ? 0.002 : 0.003;
     camYaw -= dx * sens;
     camPitch = THREE.MathUtils.clamp(camPitch + dy * (sens * 0.85), -0.45, 1.1);
@@ -1605,6 +1591,7 @@ async function init(): Promise<void> {
     const dist = toDummy.length();
     const targetYaw = Math.atan2(toDummy.x, toDummy.z);
     if (locked && dist > 30) locked = false;
+    if (stance && !locked && dist < 9 && dummyDown <= 0) locked = true;
 
     const attacking = attackT >= 0;
     const rooted = attacking && !attackUpper;
@@ -1791,19 +1778,12 @@ async function init(): Promise<void> {
       }
     }
 
-    // Dummy respawn
-    if (dummyDown > 0) {
-      dummyDown -= dt;
-      if (dummyDown <= 0) {
-        dummyHp = 100;
-        hpFill.style.width = '100%';
-        dummyAnim.endOneShot(0.3);
-      }
-    }
+    duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
+    dummyDown = duel.down ? 1 : 0;
 
     // Camera
     aimBlend = THREE.MathUtils.damp(aimBlend, aiming ? 1 : stance ? 0.4 : 0, 12, dt);
-    if (locked && !framed) {
+    if (locked && !aiming) {
       camYaw += angleDelta(camYaw, targetYaw + Math.PI) * Math.min(1, 6 * dt);
       camPitch = THREE.MathUtils.damp(camPitch, 0.28, 5, dt);
     }
@@ -1857,7 +1837,6 @@ async function init(): Promise<void> {
 
     // Update animations
     anim.mixer.update(dt);
-    dummyAnim.mixer.update(dt);
 
     // Counter-twist spine for orientation-warped strafing
     const spineYaw = torsoTwist - warpYaw;
