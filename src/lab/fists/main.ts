@@ -38,7 +38,7 @@ const TRAD_LABEL: Record<Tradition, string> = { kabbalah: 'Kabbalah', vedic: 'Ve
 const ART_NAME: Record<Tradition, string> = { kabbalah: 'Binding of Letters', vedic: 'Agni Bolt', daoist: 'Talisman Palms' };
 const ART_HELP: Record<Tradition, string> = {
   kabbalah: 'binds the opponent: slower wind-ups and footwork for 4.5 s',
-  vedic: 'a fire bolt down the flicked lane; it can be blocked or parried in that lane like a strike',
+  vedic: 'a fire bolt down the lane you last picked; it can be blocked or parried in that lane like a strike',
   daoist: 'three talismans: each landed hit drains 20 stamina and heals you 4',
 };
 const TRADS: Tradition[] = ['kabbalah', 'vedic', 'daoist'];
@@ -78,6 +78,17 @@ function laneFor(at: number): Dir {
   const d = flickAt(at);
   if (d) lastFlick = d;
   return lastFlick;
+}
+
+// ---------- drag: hold a button and drag slightly left / up / right to pick a lane ----------
+const DRAG_PX = 16;
+const DRAG_MAX = 44;
+let drag: { button: number; x: number; y: number; lane: Dir | null } | null = null;
+function dragLane(x: number, y: number): Dir | null {
+  if (Math.hypot(x, y) < DRAG_PX) return null;
+  if (-y > Math.abs(x) * 0.7) return 'top';
+  if (Math.abs(x) > Math.abs(y) * 0.6) return x < 0 ? 'left' : 'right';
+  return null; // dragging down names no lane
 }
 
 function callout(text: string, color: string): void {
@@ -318,25 +329,63 @@ async function init(): Promise<void> {
   });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
-    if (!locked) player.releaseAttack();
+    if (!locked) {
+      drag = null;
+      player.aimAttack(null);
+      player.releaseAttack();
+    }
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     sfx.unlock();
     if (!locked && started) canvas.requestPointerLock?.();
     if (auto || roundOver > 0 || !started) return;
-    const lane = laneFor(e.timeStamp);
-    if (e.button === 0) player.pressAttack(lane, e.timeStamp);
-    if (e.button === 2) player.pressBlock(lane);
+    if (e.button === 0) {
+      if (player.state === 'grab' && player.grabPhase === 'hold') {
+        player.pressAttack(e.timeStamp);
+        return;
+      }
+      drag = { button: 0, x: 0, y: 0, lane: null };
+      player.aimAttack(null);
+      player.pressAttack(e.timeStamp);
+    }
+    if (e.button === 2) {
+      // right click while charging drops the strike and arms a block instead
+      if (drag?.button === 0) {
+        player.aimAttack(null);
+        player.releaseAttack(e.timeStamp);
+      }
+      drag = { button: 2, x: 0, y: 0, lane: null };
+    }
   });
   addEventListener('mouseup', (e) => {
     if (auto) return;
-    if (e.button === 0) player.releaseAttack(e.timeStamp);
+    if (e.button === 0) {
+      if (drag?.button === 0) {
+        player.aimAttack(drag.lane);
+        drag = null;
+      }
+      player.releaseAttack(e.timeStamp);
+    }
+    if (e.button === 2 && drag?.button === 2) drag = null; // released without a drag: no block
   });
   addEventListener('mousemove', (e) => {
     if (auto || !started) return;
     flicks.push({ t: e.timeStamp, x: e.movementX, y: e.movementY });
     while (flicks.length && flicks[0].t < e.timeStamp - 400) flicks.shift();
+    if (!drag) return;
+    drag.x += e.movementX;
+    drag.y += e.movementY;
+    const len = Math.hypot(drag.x, drag.y);
+    if (len > DRAG_MAX) (drag.x *= DRAG_MAX / len), (drag.y *= DRAG_MAX / len);
+    drag.lane = dragLane(drag.x, drag.y);
+    if (drag.lane) lastFlick = drag.lane;
+    if (drag.button === 0) player.aimAttack(drag.lane);
+    else if (drag.lane) {
+      // a block is timing-critical, so it goes out the moment the drag picks its lane
+      player.pressBlock(drag.lane);
+      drag = null;
+    }
   });
   addEventListener('keydown', (e) => {
     keys.add(e.code);
@@ -462,12 +511,16 @@ async function init(): Promise<void> {
     const next = player.state === 'grab' && player.grabPhase === 'hold'
       ? `Holding: <b>LMB</b> knee · throw ${player.throwLane}`
       : player.counterReady
-        ? '<b class="gold">Counter ready</b>: LMB now'
+        ? '<b class="gold">Counter ready</b>: strike now'
         : player.state === 'attack' && a
           ? `${a.decided ? (a.heavy ? KICK_NAME[a.lane] : PUNCH[a.lane].name) : 'winding up…'} · ${a.lane} lane`
           : player.state === 'block' && player.blk
             ? `Block · ${player.blk.lane} lane${player.blk.result !== 'none' ? ` · ${player.blk.result}` : ''}`
-            : `Next lane: <b>${lastFlick}</b>`;
+            : player.state === 'charge'
+              ? `${player.chargeT >= tuning.holdMs ? '<b class="gold">Kick</b>' : 'Punch'} charging · ${player.chargeLane ? `<b>${player.chargeLane}</b> lane · release to throw` : 'drag to pick a lane · release here cancels'}`
+              : drag?.button === 2
+                ? 'Block armed · drag to a lane'
+                : 'Hold <b>LMB</b> + drag: strike · <b>RMB</b> + drag: block';
     $('next').innerHTML = next;
     hurt = Math.max(0, hurt - 0.016);
     document.body.classList.toggle('hurt', hurt > 0);
@@ -501,7 +554,17 @@ async function init(): Promise<void> {
 
     const fresh = flickAt(now);
     if (fresh) lastFlick = fresh;
-    lanes.preview = started && !auto && player.state === 'idle' ? lastFlick : null;
+    lanes.preview = drag?.lane ?? null;
+    const charging = player.state === 'charge';
+    lanes.marker = drag
+      ? {
+          x: Math.max(-1, Math.min(1, drag.x / DRAG_MAX)),
+          y: Math.max(0, Math.min(1, -drag.y / DRAG_MAX)),
+          block: drag.button === 2,
+          charge: charging ? Math.min(1, player.chargeT / tuning.chargeFull) : 0,
+          heavy: charging && player.chargeT >= tuning.holdMs,
+        }
+      : null;
     shake = Math.max(0, shake - rdt * 0.6);
     updateCamera(1 - Math.exp(-10 * rdt));
     lanes.update(rdt, player, foe, camera, !player.dead && !foe.dead);

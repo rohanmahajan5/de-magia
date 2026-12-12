@@ -34,6 +34,33 @@ function rectTexture(fill: boolean): THREE.Texture {
   return new THREE.CanvasTexture(c);
 }
 
+function circleTexture(fill: boolean): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.arc(32, 32, 26, 0, Math.PI * 2);
+  if (fill) {
+    g.fillStyle = '#fff';
+    g.fill();
+  } else {
+    g.strokeStyle = '#fff';
+    g.lineWidth = 5;
+    g.stroke();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+/** the drag marker: x -1..1 (right positive), y 0..1 (up), 0,0 = centre (no lane yet) */
+export interface Marker {
+  x: number;
+  y: number;
+  block: boolean;
+  /** 0..1 charge of a held strike */
+  charge: number;
+  heavy: boolean;
+}
+
 interface LaneVis {
   gate: THREE.Mesh;
   fillMe: THREE.Mesh;
@@ -54,7 +81,12 @@ export class Lanes {
   readonly group = new THREE.Group();
   /** lane the player's next press will go into, or null to hide the preview */
   preview: Dir | null = null;
+  /** where the held button's drag is, while picking a lane */
+  marker: Marker | null = null;
   private lanes = {} as Record<Dir, LaneVis>;
+  private hub: THREE.Mesh;
+  private dot: THREE.Mesh;
+  private ring: THREE.Mesh;
 
   constructor() {
     const quad = new THREE.PlaneGeometry(1, 1);
@@ -84,6 +116,10 @@ export class Lanes {
         preview: 0,
       };
     }
+    const ring = circleTexture(false);
+    this.hub = mesh(mat(ring, 0xffffff));
+    this.ring = mesh(mat(ring, ME));
+    this.dot = mesh(mat(circleTexture(true), ME));
   }
 
   /** flash a lane (player frame): white for blocks, gold for parries, the striker's colour for hits */
@@ -166,5 +202,15 @@ export class Lanes {
       place(l.plateMe, at.clone().addScaledVector(fwd, -0.06), w, h, 0.75 + 0.25 * bm + l.flash * 0.2, bm * 0.85);
       place(l.plateFoe, at.clone().addScaledVector(fwd, 0.06), w, h, 0.75 + 0.25 * bf + l.flash * 0.2, bf * 0.85);
     }
+
+    const m = this.marker;
+    const centre = mid.clone().setY((laneHeight('left') + laneHeight('top')) / 2);
+    const col = m?.block ? new THREE.Color(0xeaf6ff) : m?.heavy ? new THREE.Color(0xffc640) : ME;
+    place(this.hub, centre, 0.13, 0.13, 1, m ? 0.45 : 0);
+    const at = centre.clone().addScaledVector(left, -(m?.x ?? 0) * LANE_SIDE).setY(centre.y + (m?.y ?? 0) * (laneHeight('top') - centre.y));
+    (this.dot.material as THREE.MeshBasicMaterial).color.copy(col);
+    (this.ring.material as THREE.MeshBasicMaterial).color.copy(col);
+    place(this.dot, at, 0.075, 0.075, 1, m ? 0.95 : 0);
+    place(this.ring, at, 0.12, 0.12, 1 + 1.3 * (m?.charge ?? 0), m && !m.block && m.charge > 0 ? 0.9 : 0);
   }
 }

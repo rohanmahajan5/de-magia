@@ -12,7 +12,7 @@ export const DIRS: Dir[] = ['left', 'top', 'right'];
 export const mirror = (d: Dir): Dir => (d === 'left' ? 'right' : d === 'right' ? 'left' : 'top');
 
 export type Tradition = 'kabbalah' | 'vedic' | 'daoist';
-export type State = 'idle' | 'attack' | 'block' | 'bounce' | 'hit' | 'stagger' | 'grab' | 'held' | 'down' | 'dodge' | 'cast' | 'dead';
+export type State = 'idle' | 'charge' | 'attack' | 'block' | 'bounce' | 'hit' | 'stagger' | 'grab' | 'held' | 'down' | 'dodge' | 'cast' | 'dead';
 export type Phase = 'windup' | 'strike' | 'recover';
 
 /** A slice of a UAL punch clip: t0 = guard, tw = full wind-up, th = impact, te = end of follow-through (seconds). */
@@ -48,6 +48,10 @@ export interface Attack {
   recover: number;
   chain: number;
   byAi: boolean;
+  /** ms the button was held before release (the charge) */
+  charged: number;
+  /** 0..1 kick power from the charge */
+  power: number;
   landed: boolean;
   whiffed: boolean;
 }
@@ -197,9 +201,14 @@ export class Fighter {
   slipUntil = -1;
   stats = { thrown: 0, landed: 0, blocked: 0, parried: 0, clashes: 0, grabs: 0, slips: 0 };
 
-  private buffered: Dir | null = null;
-  private bufferedHeld = false;
-  private pressAt = 0;
+  private buffered: { lane: Dir; held: number } | null = null;
+  /** charging: ms held so far, and the lane the drag points at (null = still in the centre) */
+  chargeT = 0;
+  chargeLane: Dir | null = null;
+  /** a press made during an attack's strike or recovery, charging until that attack ends */
+  private queued = false;
+  private queuedT = 0;
+  private autoRelease: { lane: Dir | null; at: number } | null = null;
   private chainCount = 0;
   private lastAttackEnd = -10;
   private staminaDelay = 0;
@@ -332,58 +341,84 @@ export class Fighter {
 
   // ---------- inputs (identical for the player and the AI) ----------
 
-  /** `at` is the input event's timestamp (ms); tap versus hold is judged on real time, not on frames */
-  pressAttack(lane: Dir, at = performance.now()): void {
+  /**
+   * Left click down: start charging. No lane is taken while charging; the drag picks one (`aimAttack`) and
+   * the release throws it (`releaseAttack`). Pressed during an attack's strike or recovery, the charge is
+   * queued and continues once that attack ends.
+   */
+  pressAttack(_at = performance.now()): void {
     if (this.dead) return;
     if (this.state === 'grab' && this.grabPhase === 'hold') {
       this.knee();
       return;
     }
     if (this.state === 'attack' && this.attack && this.attack.phase !== 'windup') {
-      this.buffered = lane;
-      this.bufferedHeld = true;
-      this.pressAt = at;
+      this.queued = true;
+      this.queuedT = 0;
+      this.chargeLane = null;
       return;
     }
     if (this.state !== 'idle') return;
-    this.pressAt = at;
-    this.beginAttack(lane, true);
+    this.beginCharge(0);
   }
 
-  releaseAttack(at = performance.now()): void {
-    this.bufferedHeld = false;
-    const a = this.attack;
-    if (this.state !== 'attack' || !a || !a.held) return;
-    a.held = false;
-    if (!a.decided) {
-      a.decided = true;
-      a.heavy = false;
-      this.spend(6);
+  /** the lane the drag currently points at, or null with the marker back in the centre */
+  aimAttack(lane: Dir | null): void {
+    this.chargeLane = lane;
+  }
+
+  /** Left click up: throw the charged strike into the aimed lane, or cancel if no lane was picked */
+  releaseAttack(_at = performance.now()): void {
+    const lane = this.chargeLane;
+    if (this.queued) {
+      this.queued = false;
+      if (lane) this.buffered = { lane, held: this.queuedT };
       return;
     }
-    if (a.heavy && at - this.pressAt < this.T.holdMs && a.phase === 'windup' && !a.byAi) {
-      // a tap that a slow frame had already counted as a hold
-      a.heavy = false;
-      this.stamina = Math.min(100, this.stamina + 6);
+    if (this.state !== 'charge') return;
+    if (!lane) {
+      this.setState('idle', 0);
+      this.emit({ type: 'feint', who: this });
+      return;
     }
+    this.throwAttack(lane, this.chargeT);
   }
 
-  /** AI helper: an attack whose button is already resolved */
-  startAttack(lane: Dir, heavy: boolean): boolean {
+  /** AI helper: charge for `holdFor` ms (a kick if past holdMs) and release into `lane` (null cancels: a feint) */
+  startAttack(lane: Dir | null, heavy: boolean, holdFor?: number): boolean {
     if (this.state !== 'idle') return false;
+    this.beginCharge(0);
+    const T = this.T;
+    const at = holdFor ?? (heavy && !this.exhausted ? T.holdMs + 40 + Math.random() * 260 : 70 + Math.random() * 90);
+    this.autoRelease = { lane, at };
+    return true;
+  }
+
+  private beginCharge(t0: number): void {
+    this.setState('charge', 0);
+    this.chargeT = t0;
+    this.chargeLane = null;
+  }
+
+  private throwAttack(lane: Dir, held: number): void {
+    const T = this.T;
     this.beginAttack(lane, false);
     const a = this.attack!;
-    a.byAi = true;
     a.decided = true;
-    a.heavy = heavy && !a.counter && !this.exhausted;
+    a.charged = held;
+    a.heavy = held >= T.holdMs && !a.counter && !this.exhausted;
+    a.power = a.heavy ? clamp01((held - T.holdMs) / Math.max(1, T.chargeFull - T.holdMs)) : 0;
     this.spend(a.heavy ? 12 : 6);
-    return true;
+  }
+
+  private get free(): boolean {
+    return this.state === 'idle' || this.state === 'charge';
   }
 
   pressBlock(lane: Dir): boolean {
     if (this.dead) return false;
     // a block thrown during a kick's wind-up cancels the kick: the feint
-    if (!this.feint() && this.state !== 'idle') {
+    if (!this.feint() && !this.free) {
       const reblock = this.state === 'block' && this.blk && this.blk.result !== 'none' && this.blockPhase === 'recover';
       if (!reblock) return false;
     }
@@ -399,7 +434,7 @@ export class Fighter {
       this.techRequest = true;
       return true;
     }
-    if (!this.feint() && this.state !== 'idle') return false;
+    if (!this.feint() && !this.free) return false;
     if (this.exhausted) return false;
     this.spend(12);
     this.grabPhase = 'lunge';
@@ -421,7 +456,7 @@ export class Fighter {
   }
 
   dodge(dir: THREE.Vector3): boolean {
-    if (this.state !== 'idle' || this.exhausted || this.dead) return false;
+    if (!this.free || this.exhausted || this.dead) return false;
     this.spend(12);
     this.dodgeDir.copy(dir).setY(0);
     if (this.dodgeDir.lengthSq() < 0.01) this.dodgeDir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -436,7 +471,7 @@ export class Fighter {
   }
 
   castArt(lane: Dir): boolean {
-    if (this.state !== 'idle' || this.focus < 100 || this.dead) return false;
+    if (!this.free || this.focus < 100 || this.dead) return false;
     this.focus = 0;
     this.castLane = lane;
     this.artFired = false;
@@ -463,6 +498,8 @@ export class Fighter {
     if (this.oneShot) this.layers.get(this.oneShot)!.action.time = 0;
     if (s !== 'block') this.blk = null;
     if (s !== 'attack' && s !== 'bounce') this.attack = null;
+    if (s !== 'charge') this.autoRelease = null;
+    if (s !== 'attack') this.queued = false;
   }
 
   private beginAttack(lane: Dir, held: boolean): void {
@@ -474,7 +511,7 @@ export class Fighter {
     this.attack = {
       lane, heavy: false, decided: counter, held: held && !counter, counter,
       t: 0, p: 0, phase: 'windup', phaseT: 0, recover: this.T.lightRecover, chain: this.chainCount,
-      byAi: false, landed: false, whiffed: false,
+      byAi: false, charged: 0, power: 0, landed: false, whiffed: false,
     };
     if (counter) this.spend(6);
     this.stats.thrown++;
@@ -485,7 +522,8 @@ export class Fighter {
   }
 
   private strikeStart(a: Attack): number {
-    const startup = a.counter ? this.T.counterStartup : a.decided && !a.heavy ? this.T.lightStartup : this.T.heavyStartup;
+    // a kick's charge already showed it coming, so its flight after release shrinks with the charge, down to kickFlight at full power
+    const startup = a.counter ? this.T.counterStartup : !a.heavy ? this.T.lightStartup : lerp(this.T.heavyStartup, this.T.kickFlight, a.power);
     const chainMul = !a.heavy && a.chain > 0 ? 0.9 : 1;
     return Math.max(50, startup * this.speedMul() * chainMul - this.T.strikeMs);
   }
@@ -587,7 +625,7 @@ export class Fighter {
       fa.recover = fa.heavy ? this.T.heavyRecover : this.T.lightRecover;
       f.impact(fa);
     }
-    let damage = a.heavy ? this.T.heavyDamage : this.T.lightDamage;
+    let damage = a.heavy ? this.T.heavyDamage * (0.85 + 0.35 * a.power) : this.T.lightDamage;
     if (a.counter) damage *= this.T.counterMul;
     damage = Math.round(damage);
     a.landed = true;
@@ -746,7 +784,7 @@ export class Fighter {
       b.dir.copy(fwd);
       b.pos.addScaledVector(b.dir, b.speed * dt);
       b.travelled += b.speed * dt;
-      const reach = b.travelled + Math.max(0, f.pos.distanceTo(b.pos) - 0.45);
+      const reach = b.travelled + Math.max(0, Math.hypot(f.pos.x - b.pos.x, f.pos.z - b.pos.z) - 0.45);
       b.dist = Math.min(b.range, reach);
       if (b.travelled < b.dist) continue;
       b.dead = true;
@@ -808,13 +846,23 @@ export class Fighter {
       case 'idle': {
         walk(1);
         if (this.buffered) {
-          const lane = this.buffered;
+          const { lane, held } = this.buffered;
           this.buffered = null;
-          this.beginAttack(lane, this.bufferedHeld);
-          if (!this.bufferedHeld) {
-            this.attack!.decided = true;
-            this.spend(6);
-          }
+          this.throwAttack(lane, held);
+        }
+        break;
+      }
+      case 'charge': {
+        walk(0.5);
+        this.chargeT += ms;
+        const spec = PUNCH[this.chargeLane ?? 'top'];
+        if (this.layers.has(spec.clip) && this.oneShot !== spec.clip) this.oneShot = spec.clip;
+        this.scrub(spec.clip, lerp(spec.t0, spec.tw, 0.4));
+        const ar = this.autoRelease;
+        if (ar && this.chargeT >= ar.at) {
+          this.autoRelease = null;
+          this.chargeLane = ar.lane;
+          this.releaseAttack();
         }
         break;
       }
@@ -824,11 +872,7 @@ export class Fighter {
         turn = a.phase === 'windup' ? 9 : 3;
         this.vel.multiplyScalar(Math.exp(-10 * dt));
         a.t += ms;
-        if (a.phase === 'windup' && !a.decided && a.t >= T.holdMs && performance.now() - this.pressAt >= T.holdMs) {
-          a.decided = true;
-          a.heavy = !this.exhausted;
-          this.spend(a.heavy ? 12 : 6);
-        }
+        if (this.queued) this.queuedT += ms;
         // the counter after a slip closes the distance the dodge opened
         if (a.counter && a.phase !== 'recover' && dist > 1.3) this.vel.lerp(_v2.copy(toFoe).multiplyScalar(6), 1 - Math.exp(-16 * dt));
         if (a.phase === 'windup') {
@@ -999,14 +1043,21 @@ export class Fighter {
     this.attack = null;
     const canChain = this.buffered && a.chain + 1 < this.T.chainMax && !a.heavy;
     if (!canChain) this.buffered = null;
+    const queued = this.queued ? this.queuedT : -1;
     this.setState('idle', 0);
+    if (queued >= 0 && !this.buffered) {
+      const lane = this.chargeLane;
+      this.beginCharge(queued);
+      this.chargeLane = lane;
+    }
   }
 
   // ---------- animation ----------
   private animate(dt: number): void {
     const planar = Math.hypot(this.vel.x, this.vel.z);
     const a = this.attack;
-    const kicking = this.state === 'attack' && a && a.heavy;
+    const chargingKick = this.state === 'charge' && this.chargeT >= this.T.holdMs;
+    const kicking = (this.state === 'attack' && a && a.heavy) || chargingKick;
     const os = this.oneShot && !kicking && this.state !== 'idle' && this.state !== 'block' && this.state !== 'dodge' && this.state !== 'grab' ? this.oneShot : null;
     const baseW = os ? 0 : 1;
     const moving = this.state === 'idle' || this.state === 'dodge' || this.state === 'block' ? clamp01(planar / 1.2) : 0;
@@ -1080,6 +1131,7 @@ export class Fighter {
         kick = { lane: a.lane, c: 1 - smooth(clamp01((k - 0.25) / 0.75)), e: 1 - smooth(clamp01(k / 0.5)) };
       }
     } else if (this.state === 'bounce' && a && a.heavy) kick = { lane: a.lane, c: 0.5, e: 0 };
+    else if (this.state === 'charge' && this.chargeT >= this.T.holdMs) kick = { lane: this.chargeLane ?? 'top', c: 0.25 + 0.3 * clamp01((this.chargeT - this.T.holdMs) / Math.max(1, this.T.chargeFull - this.T.holdMs)), e: 0 };
     if (kick) this.kickPose(kick.lane, kick.c, kick.e);
 
     // blocks

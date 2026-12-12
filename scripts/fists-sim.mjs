@@ -60,6 +60,13 @@ function check(name, cond, extra = '') {
   else fail++;
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`);
 }
+// the player's input path: press, drag to a lane, release after `held` ms of charge
+function throwNow(f, lane, held = 0) {
+  f.pressAttack();
+  f.aimAttack(lane);
+  f.chargeT = held;
+  f.releaseAttack();
+}
 const types = (ev) => ev.map((e) => e.type).filter((t) => t !== 'swing' && t !== 'blockWhiff');
 
 for (T of TUNINGS) {
@@ -70,8 +77,7 @@ for (T of TUNINGS) {
   const tryBlock = (lane, age) => {
     const p = pair();
     let done = false;
-    p.a.pressAttack('left', clock);
-    p.a.releaseAttack(clock + 50);
+    throwNow(p.a, 'left');
     run(p, 1500, (t) => {
       if (!done && t >= blockAt(age)) {
         done = true;
@@ -82,8 +88,7 @@ for (T of TUNINGS) {
   };
   for (const lane of DIRS) {
     const p = pair();
-    p.a.pressAttack(lane, clock);
-    p.a.releaseAttack(clock + 40);
+    throwNow(p.a, lane);
     let hitAt = -1;
     run(p, 1500, (t) => { if (hitAt < 0 && p.events.some((e) => e.type === 'hit')) hitAt = t; });
     check(`light ${lane} on an idle foe lands near its startup`, Math.abs(hitAt - impactMs) < 30, `(${hitAt.toFixed(0)} ms, startup ${impactMs})`);
@@ -108,49 +113,83 @@ for (T of TUNINGS) {
 
   // clash and trade
   p = pair();
-  p.a.pressAttack('left', clock);
-  p.b.pressAttack('right', clock);
-  p.a.releaseAttack(clock + 40);
-  p.b.releaseAttack(clock + 40);
+  throwNow(p.a, 'left');
+  throwNow(p.b, 'right');
   run(p, 1200);
   check('two punches down the same lane at the same time clash', types(p.events)[0] === 'clash' && p.a.hp === 100 && p.b.hp === 100, types(p.events).join());
   p = pair();
-  p.a.pressAttack('left', clock);
-  p.b.pressAttack('left', clock);
-  p.a.releaseAttack(clock + 40);
-  p.b.releaseAttack(clock + 40);
+  throwNow(p.a, 'left');
+  throwNow(p.b, 'left');
   run(p, 1200);
   check('simultaneous punches in different lanes trade', p.a.hp < 100 && p.b.hp < 100, types(p.events).join());
   p = pair();
-  p.a.pressAttack('top', clock);
-  p.a.releaseAttack(clock + 40);
+  throwNow(p.a, 'top');
   run(p, T.lightStartup - 60);
-  p.b.pressAttack('top', clock);
-  run(p, 1200, (t) => { if (t > 30) p.b.releaseAttack(clock); });
+  throwNow(p.b, 'top');
+  run(p, 1200);
   check('a punch thrown into a lane the opponent is already striking down, too late to meet it, gets hit (no clash)', !types(p.events).includes('clash') && p.b.hp < 100, types(p.events).join());
 
-  // tap vs hold
+  // charge, drag, release
   p = pair();
-  p.a.pressAttack('right', clock);
-  run(p, T.holdMs + 40);
-  check('holding left click past holdMs becomes a kick', p.a.attack?.heavy === true);
-  run(p, 2000, () => p.a.releaseAttack(clock));
-  const kick = p.events.find((e) => e.type === 'hit');
-  check('the kick lands as a heavy for heavy damage', kick?.heavy && kick.damage === T.heavyDamage, kick ? `${kick.move} ${kick.damage}` : 'no hit');
+  p.a.pressAttack();
+  run(p, 400);
+  check('charging takes no lane: nothing to block or clash with yet', p.a.state === 'charge' && p.a.attack === null && p.a.impactIn() === Infinity);
+  p.a.releaseAttack();
+  run(p, 800);
+  check('releasing with the marker still in the centre cancels', p.a.state === 'idle' && types(p.events).join() === 'feint' && p.b.hp === 100, types(p.events).join());
   p = pair();
-  p.a.pressAttack('right', clock);
+  p.a.pressAttack();
+  p.a.aimAttack('left');
   run(p, 60);
-  p.a.releaseAttack(clock);
+  p.a.aimAttack(null);
+  p.a.releaseAttack();
+  run(p, 800);
+  check('dragging back to the centre before release cancels too', p.b.hp === 100 && types(p.events).join() === 'feint', types(p.events).join());
+  p = pair();
+  p.a.pressAttack();
+  run(p, T.holdMs - 100);
+  p.a.aimAttack('right');
+  run(p, 150);
+  p.a.releaseAttack();
+  check('charge in the centre, then drag: the release throws into the dragged lane, a kick once held past holdMs', p.a.attack?.heavy === true && p.a.attack.lane === 'right');
+  run(p, 2000);
+  p = pair();
+  p.a.pressAttack();
+  p.a.aimAttack('right');
+  run(p, 60);
+  p.a.releaseAttack();
   run(p, 1200);
   const hook = p.events.find((e) => e.type === 'hit');
-  check('a quick tap is a punch (hook on the right lane)', hook && !hook.heavy && hook.move === 'Hook', hook ? hook.move : 'no hit');
+  check('a quick drag-and-release is a punch (hook on the right lane)', hook && !hook.heavy && hook.move === 'Hook', hook ? hook.move : 'no hit');
+  const kickAt = (held) => {
+    const q = pair();
+    throwNow(q.a, 'top', held);
+    let at = -1;
+    run(q, 2500, (t) => { if (at < 0 && q.events.some((e) => e.type === 'hit')) at = t; });
+    return { at, dmg: q.events.find((e) => e.type === 'hit')?.damage ?? 0 };
+  };
+  const k1 = kickAt(T.holdMs + 10);
+  const k2 = kickAt(T.chargeFull + 200);
+  check('a longer charge flies faster after release and hits harder', k2.at < k1.at && k2.dmg > k1.dmg && k2.at >= T.kickFlight - 20, `(${k1.at.toFixed(0)} ms ${k1.dmg} dmg vs ${k2.at.toFixed(0)} ms ${k2.dmg} dmg)`);
+  p = pair();
+  throwNow(p.a, 'left');
+  run(p, 2000, () => {
+    if (p.a.attack?.phase === 'recover' && !p.a.queuedDone) {
+      p.a.queuedDone = true;
+      p.a.pressAttack();
+      p.a.aimAttack('right');
+    }
+  });
+  p.a.releaseAttack();
+  run(p, 2000);
+  check('a charge pressed during recovery keeps charging and comes out as a kick', p.events.some((e) => e.type === 'hit' && e.heavy && e.who === p.a), types(p.events).join());
 
   // feint
   p = pair();
-  p.a.pressAttack('left', clock);
-  run(p, T.holdMs + 80);
+  throwNow(p.a, 'left', T.holdMs + 40);
+  run(p, 150);
   const fe = p.a.pressBlock('top');
-  run(p, 1200, () => p.a.releaseAttack(clock));
+  run(p, 1200);
   check('right click during a kick wind-up feints into a block', fe && types(p.events)[0] === 'feint' && p.b.hp === 100, types(p.events).join());
 
   // grab
@@ -160,8 +199,7 @@ for (T of TUNINGS) {
   run(p, T.grabStartup + T.grabHold + 200);
   check('grab beats a raised block and ends in a throw', types(p.events).join() === 'grab,throw' && p.b.state === 'down', types(p.events).join());
   p = pair();
-  p.b.pressAttack('top', clock);
-  p.b.releaseAttack(clock + 30);
+  throwNow(p.b, 'top');
   run(p, 50);
   p.a.pressGrab();
   run(p, 1200);
@@ -174,19 +212,17 @@ for (T of TUNINGS) {
   p = pair();
   p.a.pressGrab();
   let kneed = false;
-  run(p, T.grabStartup + T.grabHold, () => { if (!kneed && p.a.state === 'grab' && p.a.grabPhase === 'hold') (kneed = true), p.a.pressAttack('top', clock); });
+  run(p, T.grabStartup + T.grabHold, () => { if (!kneed && p.a.state === 'grab' && p.a.grabPhase === 'hold') (kneed = true), p.a.pressAttack(); });
   check('left click while holding is a knee', p.events.some((e) => e.type === 'knee') && p.b.hp === 100 - T.kneeDamage, types(p.events).join());
 
   // dodge and counter
   p = pair();
-  p.a.pressAttack('left', clock);
-  p.a.releaseAttack(clock + 30);
+  throwNow(p.a, 'left');
   let dodged = false;
   let countered = false;
   run(p, 1600, (t) => {
     if (!dodged && t >= impactMs - 140) (dodged = true), p.b.dodge(new THREE.Vector3(1, 0, 0));
-    if (!countered && p.b.counterReady && p.b.state === 'idle') (countered = true), p.b.pressAttack('top', clock);
-    if (countered) p.b.releaseAttack(clock);
+    if (!countered && p.b.counterReady && p.b.state === 'idle') (countered = true), throwNow(p.b, 'top');
   });
   const ctr = p.events.find((e) => e.type === 'hit' && e.who === p.b);
   check('a dodge timed into a strike slips it and opens a faster counter', types(p.events).includes('slip') && ctr?.counter && ctr.damage === Math.round(T.lightDamage * T.counterMul), types(p.events).join());
@@ -219,12 +255,9 @@ for (const lvl of AI_LEVELS) {
     p.a.hp = p.b.hp = 100;
     if (t >= next && p.a.state === 'idle') {
       kick = Math.random() < 0.3;
-      p.a.pressAttack(DIRS[Math.floor(Math.random() * 3)], clock);
+      throwNow(p.a, DIRS[Math.floor(Math.random() * 3)], kick ? T.holdMs + 100 : 0);
       thrown++;
       next = t + 1600;
-    }
-    if (p.a.state === 'attack' && p.a.attack && (!kick || p.a.attack.t > T.holdMs + 20)) p.a.releaseAttack(clock);
-    if (false) {
     }
     ai.update(DT);
     p.a.pos.set(0, 0, -0.85);

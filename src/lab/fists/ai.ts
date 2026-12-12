@@ -127,7 +127,7 @@ export class FistAI {
         this.kneeAt = Math.random() < 0.45 ? this.t + rand(0.12, 0.35) : 1e9;
       }
       if (this.t >= this.kneeAt) {
-        me.pressAttack('top');
+        me.pressAttack();
         me.releaseAttack();
         this.kneeAt = 1e9;
       }
@@ -180,7 +180,8 @@ export class FistAI {
     if (this.chainAt > 0 && this.t >= this.chainAt) {
       this.chainAt = -1;
       if (me.state === 'attack') {
-        me.pressAttack(this.chainLane);
+        me.pressAttack();
+        me.aimAttack(this.chainLane);
         me.releaseAttack();
       }
     }
@@ -212,8 +213,9 @@ export class FistAI {
     if (dist < me.T.grabReach + 0.15 && (r < L.grab || (f.state === 'block' && r < 0.5))) {
       me.pressGrab();
     } else if (dist < me.T.kickReach - 0.1 && (r < 0.35 || (punished && r < 0.6))) {
-      if (me.startAttack(lane, !me.exhausted) && Math.random() < L.feint) {
-        this.feintAt = rand(220, me.T.heavyStartup - 260);
+      if (Math.random() < L.feint * 0.5) me.startAttack(null, true, rand(300, 650)); // charge, then let go in the centre: a feint
+      else if (me.startAttack(lane, !me.exhausted) && Math.random() < L.feint) {
+        this.feintAt = rand(120, me.T.kickFlight - 200);
         this.feintInto = Math.random() < 0.6 ? 'grab' : 'block';
       }
     } else if (dist < me.T.punchReach) {
@@ -221,7 +223,7 @@ export class FistAI {
       // sometimes chain a second punch into another lane
       if (Math.random() < 0.35) {
         this.chainLane = pick(DIRS.filter((d) => d !== lane));
-        this.chainAt = this.t + (me.T.lightStartup + 60) / 1000;
+        this.chainAt = this.t + (me.T.lightStartup + 220) / 1000;
       }
     } else return;
     this.nextAttack = rand(L.gap[0], L.gap[1]) * (punished ? 0.5 : 1);

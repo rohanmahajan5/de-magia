@@ -4,7 +4,12 @@ export interface Tuning {
   label: string;
   note: string;
   /** a press shorter than this is a punch; held longer it becomes a kick */
+  /** held at least this long before release, a strike is a kick */
   holdMs: number;
+  /** charge at which a kick reaches full power */
+  chargeFull: number;
+  /** shortest flight of a kick after release, however long it was charged */
+  kickFlight: number;
   lightStartup: number;
   heavyStartup: number;
   /** startup of the counter punch thrown right after a successful dodge */
@@ -67,8 +72,10 @@ export interface Tuning {
 const base: Tuning = {
   id: 'measured',
   label: 'Measured',
-  note: '420 ms punches, 760 ms kicks, a 300 ms block window whose first 120 ms parries.',
-  holdMs: 170,
+  note: '420 ms punch flight, 760 ms kick flight falling to 540 ms at full charge, a 300 ms block window whose first 120 ms parries.',
+  holdMs: 300,
+  chargeFull: 1100,
+  kickFlight: 540,
   lightStartup: 420,
   heavyStartup: 760,
   counterStartup: 250,
@@ -124,8 +131,10 @@ export const TUNINGS: Tuning[] = [
     ...base,
     id: 'swift',
     label: 'Swift',
-    note: '300 ms punches, 560 ms kicks, a tighter 220 ms block window (90 ms parry), shorter stuns.',
-    holdMs: 150,
+    note: '300 ms punch flight, 560 ms kick flight falling to 420 ms at full charge, a tighter 220 ms block window (90 ms parry), shorter stuns.',
+    holdMs: 260,
+    chargeFull: 950,
+    kickFlight: 420,
     lightStartup: 300,
     heavyStartup: 560,
     counterStartup: 200,
@@ -181,7 +190,7 @@ export interface AiLevel {
 }
 
 export const AI_LEVELS: AiLevel[] = [
-  { id: 'novice', label: 'Novice', react: 320, read: 0.7, block: 0.6, parry: 0.05, dodge: 0.1, tech: 0.1, gap: [1.8, 3.2], feint: 0.05, grab: 0.08 },
+  { id: 'novice', label: 'Novice', react: 300, read: 0.7, block: 0.6, parry: 0.05, dodge: 0.1, tech: 0.1, gap: [1.8, 3.2], feint: 0.05, grab: 0.08 },
   { id: 'fighter', label: 'Fighter', react: 260, read: 0.82, block: 0.75, parry: 0.2, dodge: 0.25, tech: 0.3, gap: [1.1, 2.2], feint: 0.18, grab: 0.16 },
   { id: 'master', label: 'Master', react: 180, read: 0.92, block: 0.88, parry: 0.4, dodge: 0.35, tech: 0.55, gap: [0.6, 1.5], feint: 0.3, grab: 0.22 },
 ];
