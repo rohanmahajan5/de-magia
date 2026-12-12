@@ -142,6 +142,7 @@ export class RigPose {
       const lp = LIMB_PARENT[canon] && bones.get(LIMB_PARENT[canon]);
       if (lp && !isAncestor(lp, bone)) {
         link.attach = { to: lp, offset: lp.worldToLocal(bone.getWorldPosition(new THREE.Vector3())) };
+        link.depth = Math.max(link.depth, depthOf(lp) + 1); // pose it after the limb it follows
       }
       this.links.push(link);
     }

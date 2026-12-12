@@ -309,7 +309,9 @@ export class Duelist {
   private rangedCd = 2;
   private cast = 0;
 
-  constructor(private o: DuelistOptions, fighter: THREE.Object3D, katana: THREE.Object3D, private skin?: Skin) {
+  // `skeleton` is the animated fighter rig, without any `?enemy=` skin (whose bones may share its names).
+  constructor(private o: DuelistOptions, readonly skeleton: THREE.Object3D, katana: THREE.Object3D, private skin?: Skin) {
+    const fighter = skeleton;
     repaint(fighter);
     this.root.add(fighter);
     const tpose = o.clips.find((c) => c.name === 'A_TPose');
@@ -411,6 +413,11 @@ export class Duelist {
 
   get position(): THREE.Vector3 {
     return this.root.position;
+  }
+
+  /** Copy the fighter's pose onto the skin; call after physics so ragdoll motion is included. */
+  syncSkin(): void {
+    if (this.srcPose && this.skin) retarget(this.srcPose, this.skin.pose);
   }
 
   chest(): THREE.Vector3 {
@@ -700,7 +707,6 @@ export class Duelist {
       const w = [0.4, 0.35, 0.25];
       for (let i = 0; i < this.spine.length; i++) twist(this.spine[i], -this.warp * (w[i] ?? 0.25));
     }
-    if (this.srcPose && this.skin) retarget(this.srcPose, this.skin.pose);
 
     this.updateHud(dist, f);
   }

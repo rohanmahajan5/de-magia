@@ -1048,7 +1048,7 @@ async function init(): Promise<void> {
   }
   let dummyDown = 0;
 
-  const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.root }, { x: originX, z: originZ });
+  const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.skeleton }, { x: originX, z: originZ });
 
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
   function impactAt(pos: THREE.Vector3, color: number, scale = 1): void {
@@ -1488,6 +1488,7 @@ async function init(): Promise<void> {
       applyMood(order[(order.indexOf(currentMood) + 1) % order.length]);
     }
     if (e.code === 'KeyH') {
+      if (e.shiftKey) shiftDownAt = 0; // Shift+H is not a roll tap
       applyChar(CHAR_ORDER[(CHAR_ORDER.indexOf(currentChar) + (e.shiftKey ? CHAR_ORDER.length - 1 : 1)) % CHAR_ORDER.length]);
     }
     if (e.code === 'KeyP') {
@@ -2057,6 +2058,7 @@ async function init(): Promise<void> {
     // Update animations & Rapier physics
     anim.mixer.update(dt);
     physics.step(dt);
+    duel.syncSkin();
 
     // Counter-twist spine for orientation-warped strafing
     const spineYaw = torsoTwist - warpYaw;
