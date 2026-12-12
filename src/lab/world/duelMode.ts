@@ -575,7 +575,8 @@ export class LaneDuelAI {
       this.strafeIn = rnd(1.0, 2.4);
       this.strafe = pick([-1, 0, 1]);
     }
-    if (dist > 2.5) me.move.copy(to);
+    if (dist > 8.0) me.move.set(0, 0, 0);
+    else if (dist > 2.5) me.move.copy(to).multiplyScalar(0.72);
     else if (dist < 1.55) me.move.copy(to).multiplyScalar(-1);
     else me.move.copy(side).multiplyScalar(this.strafe * 0.72);
 
