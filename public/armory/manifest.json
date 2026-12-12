@@ -1,0 +1,122 @@
+[
+  {
+    "file": "sword_moonwater.glb",
+    "bytes": 44240,
+    "triangles": 1692,
+    "bounds_m": [
+      0.197,
+      1.31,
+      0.048
+    ]
+  },
+  {
+    "file": "sword_sunbreaker.glb",
+    "bytes": 47236,
+    "triangles": 1428,
+    "bounds_m": [
+      0.428,
+      1.597,
+      0.056
+    ]
+  },
+  {
+    "file": "sword_seraph_rapier.glb",
+    "bytes": 54868,
+    "triangles": 1880,
+    "bounds_m": [
+      0.222,
+      1.293,
+      0.1
+    ]
+  },
+  {
+    "file": "sword_crimson_dao.glb",
+    "bytes": 54292,
+    "triangles": 1836,
+    "bounds_m": [
+      0.156,
+      1.155,
+      0.122
+    ]
+  },
+  {
+    "file": "bow_ash_recurve.glb",
+    "bytes": 35868,
+    "triangles": 1306,
+    "bounds_m": [
+      0.626,
+      1.466,
+      0.055
+    ]
+  },
+  {
+    "file": "bow_surya_greatbow.glb",
+    "bytes": 73148,
+    "triangles": 1922,
+    "bounds_m": [
+      0.784,
+      1.85,
+      0.074
+    ]
+  },
+  {
+    "file": "bow_zephyr_shortbow.glb",
+    "bytes": 50504,
+    "triangles": 1504,
+    "bounds_m": [
+      0.509,
+      1.282,
+      0.053
+    ]
+  },
+  {
+    "file": "bow_sephirot_arbalest.glb",
+    "bytes": 72192,
+    "triangles": 2206,
+    "bounds_m": [
+      0.65,
+      1.499,
+      0.155
+    ]
+  },
+  {
+    "file": "grimoire_sefer.glb",
+    "bytes": 124276,
+    "triangles": 2544,
+    "bounds_m": [
+      0.506,
+      0.45,
+      0.331
+    ]
+  },
+  {
+    "file": "grimoire_agni_sutra.glb",
+    "bytes": 143640,
+    "triangles": 3612,
+    "bounds_m": [
+      0.278,
+      0.239,
+      0.46
+    ]
+  },
+  {
+    "file": "grimoire_jade_scroll.glb",
+    "bytes": 71632,
+    "triangles": 1532,
+    "bounds_m": [
+      0.229,
+      0.467,
+      0.491
+    ]
+  },
+  {
+    "file": "grimoire_obsidian_lexicon.glb",
+    "bytes": 189324,
+    "triangles": 4952,
+    "bounds_m": [
+      0.271,
+      0.358,
+      0.324
+    ]
+  }
+]
