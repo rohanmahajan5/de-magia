@@ -124,7 +124,11 @@ function model(name: string) {
   return geoCache.get(name)!;
 }
 const hfCache = new Map<string, Promise<Heightfield>>();
-const heightfield = (n: string) => { if (!hfCache.has(n)) hfCache.set(n, loadHeightfield(`${BASE}height/${n}`)); return hfCache.get(n)!; };
+const heightfield = (n: string, splatFrom = n) => {
+  const k = `${n}|${splatFrom}`;
+  if (!hfCache.has(k)) hfCache.set(k, loadHeightfield(`${BASE}height/${n}`, splatFrom === n ? undefined : `${BASE}height/${splatFrom}`));
+  return hfCache.get(k)!;
+};
 
 function rng(seed: number) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 
@@ -242,7 +246,7 @@ async function buildKarst(): Promise<Built> {
 }
 
 async function plateauBase(name: string, splatFrom: string): Promise<Built> {
-  const hf = name === splatFrom ? await heightfield(name) : await loadHeightfield(`${BASE}height/${name}`, `${BASE}height/${splatFrom}`);
+  const hf = await heightfield(name, splatFrom);
   const group = new THREE.Group();
   const layers: [LayerDef, LayerDef, LayerDef, LayerDef] = [L('forest_leaves_04', 5, '#c9a440'), L('aerial_grass_rock', 8, '#8f9b3c'), L('rocky_trail', 5, '#b39a6c'), L('rock_boulder_dry', 7, '#b9ac93')];
   const ground = makeTerrainMaterial({ mode: 'splat', splat: hf.splat, size: hf.meta.size, layers, cliff: L('cliff_side', 18, '#a08a6a'), cliffRange: [0.2, 0.36] });
@@ -405,11 +409,18 @@ function syncToggles() {
   figure.visible = ui.figure.checked;
   current?.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'wireframe' in m && m.userData.uniforms) m.wireframe = ui.wire.checked; });
 }
-Object.values(ui).forEach((el) => el.addEventListener('input', syncToggles));
+Object.values(ui).forEach((el) => el.addEventListener('input', () => {
+  syncToggles();
+  // keep the URL shareable: it always reflects the options currently shown
+  if (el === ui.paint) params.set('paint', ui.paint.value);
+  for (const k of ['triplanar', 'antitile', 'heightblend', 'fog', 'figure', 'wire'] as const) params.set(k, ui[k].checked ? '1' : '0');
+  params.set('debug', ui.debug.value);
+  history.replaceState(null, '', `?${params}`);
+}));
 
 function setCam(i: number) {
   if (!current) return;
-  const c = current.cams[Math.min(i, current.cams.length - 1)];
+  const c = current.cams[THREE.MathUtils.clamp(i | 0, 0, current.cams.length - 1)];
   const gy = (x: number, z: number) => current!.heightAt(x, z);
   camera.position.set(c.pos[0], gy(c.pos[0], c.pos[2]) + c.pos[1], c.pos[2]);
   controls.target.set(c.target[0], gy(c.pos[0], c.pos[2]) + c.target[1], c.target[2]);
@@ -420,14 +431,22 @@ function setCam(i: number) {
   figure.position.set(fx, gy(fx, fz) + 0.9, fz);
 }
 
-async function select(id: string, cam = 0) {
+async function select(id: string, cam?: number) {
   const ex = EXHIBITS.find((e) => e.id === id) ?? EXHIBITS[0];
   const token = ++loadToken;
   status.textContent = 'loading ' + ex.title + '…';
   document.querySelectorAll('#panel button[data-id]').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.id === ex.id));
   const built = await ex.build();
   if (token !== loadToken) return;
-  if (current) scene.remove(current.group);
+  if (current) {
+    scene.remove(current.group);
+    // free GPU buffers/programs; cached geometries re-upload if the exhibit is shown again
+    current.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      for (const mat of m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []) mat.dispose();
+    });
+  }
   current = built; currentId = ex.id;
   scene.add(built.group);
   applyEnv(ex.env);
@@ -436,8 +455,10 @@ async function select(id: string, cam = 0) {
   const cams = $('cams'); cams.innerHTML = '';
   built.cams.forEach((c, i) => { const b = document.createElement('button'); b.textContent = `${i + 1} ${c.name}`; b.onclick = () => setCam(i); cams.appendChild(b); });
   syncToggles();
-  setCam(cam);
-  history.replaceState(null, '', `?e=${ex.id}`);
+  setCam(cam ?? 0);
+  params.set('e', ex.id);
+  if (cam === undefined) params.delete('cam');
+  history.replaceState(null, '', `?${params}`);
   status.textContent = '';
   (window as any).__labReady = ex.id;
 }
