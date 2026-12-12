@@ -193,7 +193,10 @@ function play(name: string) {
   const next = mixer.clipAction(clip);
   const loop = /Loop|Idle/.test(name);
   next.reset(); next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopRepeat, Infinity); next.play();
-  if (action && action !== next) action.crossFadeTo(next, 0.25, false);
+  if (action && action !== next) {
+    // A pinned time never advances the mixer clock, so a cross-fade would never complete.
+    if (fixedT !== null) action.stop(); else action.crossFadeTo(next, 0.25, false);
+  }
   action = next;
   document.querySelectorAll('#anims button').forEach((b) => b.classList.toggle('active', (b as HTMLElement).dataset.anim === name));
 }
