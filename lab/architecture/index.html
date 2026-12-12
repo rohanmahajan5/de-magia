@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: architecture and props</title>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="side">
+        <h1>Architecture and props</h1>
+        <p class="hint">Drag: orbit · right-drag: pan · wheel: zoom · WASD/QE: fly (Shift = fast) · F: frame</p>
+        <div class="toggles">
+          <label><input type="checkbox" id="t-bloom" checked /> glow</label>
+          <label><input type="checkbox" id="t-human" checked /> 1.8 m figure</label>
+          <label><input type="checkbox" id="t-grid" /> 4 m grid</label>
+          <label><input type="checkbox" id="t-spin" /> turntable</label>
+        </div>
+        <nav id="list"></nav>
+      </aside>
+      <canvas id="view"></canvas>
+      <div id="info"></div>
+      <div id="loading">Loading kits…</div>
+    </div>
+    <script type="module" src="/src/lab/architecture/main.ts"></script>
+  </body>
+</html>
