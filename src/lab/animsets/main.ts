@@ -193,11 +193,12 @@ scene.add(ghost);
 let ghostMixer: THREE.AnimationMixer | null = null;
 let ghostHelper: THREE.SkeletonHelper | null = null;
 let ghostActions: THREE.AnimationAction[] = [];
-async function setupGhost(e: Entry) {
+async function setupGhost(e: Entry, my: number) {
   ghost.clear(); ghostMixer = null; ghostActions = [];
   if (ghostHelper) { scene.remove(ghostHelper); ghostHelper.dispose(); ghostHelper = null; }
   if (e.src !== 'kaykit' && e.src !== 'cmu' && e.src !== 'bandai') return;
   const s = await source(e);
+  if (my !== token) return;
   s.root.removeFromParent();
   const box = new THREE.Box3();
   const pm = new THREE.AnimationMixer(s.root);
@@ -261,7 +262,8 @@ async function select(e: Entry) {
   status.textContent = 'loading / retargeting…';
   let clips: THREE.AnimationClip[];
   try { clips = await resolveClips(e); } catch (err) { status.textContent = `failed: ${(err as Error).message}`; return; }
-  await setupGhost(e);
+  if (my !== token) return;
+  await setupGhost(e, my);
   if (my !== token) return;
   mixer.stopAllAction();
   hero.position.set(0, 0, 0);
@@ -338,6 +340,7 @@ function seek(t: number) {
   let i = 0, acc = 0;
   while (i < seq.length - 1 && t > acc + seq[i].getClip().duration) { acc += seq[i].getClip().duration; i++; }
   seqIdx = i; startSeq(i, 0); trailPts.length = 0;
+  $('time').textContent = t.toFixed(2);
   seq[i].time = Math.min(t - acc, seq[i].getClip().duration - 1e-3);
   mixer.update(0);
   localT = t;
@@ -345,9 +348,12 @@ function seek(t: number) {
 addEventListener('keydown', (ev) => {
   if (ev.key === ' ') { $('play').click(); ev.preventDefault(); }
   if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-    const vis = ENTRIES.filter((e) => shown[e.verdict]);
-    const i = vis.indexOf(current!);
-    const n = vis[(i + (ev.key === 'ArrowDown' ? 1 : -1) + vis.length) % vis.length];
+    ev.preventDefault();
+    const vis = ENTRIES.filter((e) => (document.querySelector(`.item[data-id="${e.id}"]`) as HTMLElement | null)?.offsetParent);
+    if (!vis.length) return;
+    const i = current ? vis.indexOf(current) : -1;
+    const d = ev.key === 'ArrowDown' ? 1 : -1;
+    const n = vis[i < 0 ? (d > 0 ? 0 : vis.length - 1) : (i + d + vis.length) % vis.length];
     select(n); document.querySelector(`.item[data-id="${n.id}"]`)?.scrollIntoView({ block: 'nearest' });
     ev.preventDefault();
   }
