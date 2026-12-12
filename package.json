@@ -10,7 +10,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "three": "^0.172.0"
+    "n8ao": "2.0.1",
+    "postprocessing": "^6.39.6",
+    "three": "^0.172.0",
+    "three-good-godrays": "^0.8.2"
   },
   "devDependencies": {
     "@types/three": "^0.172.0",
