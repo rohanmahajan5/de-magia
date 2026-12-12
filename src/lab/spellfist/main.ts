@@ -605,8 +605,15 @@ async function init(): Promise<void> {
         sparks.burst(e.target.pos.clone().setY(1.2), 0xff8e26, 8, 2.2);
         break;
       case 'death': {
+        if (roundOver > 0) break;
         const mine = e.who === player;
         trace = null;
+        player.stickyTalisman = null;
+        foe.stickyTalisman = null;
+        player.burn = null;
+        foe.burn = null;
+        playerChakram.kill();
+        foeChakram.kill();
         hitstop = 260;
         if (mine) score.foe++;
         else score.me++;
@@ -724,6 +731,10 @@ async function init(): Promise<void> {
 
   function updateChakram(ch: ChakramProjectile, dt: number, owner: Fighter, target: Fighter): void {
     if (!ch.alive) return;
+    if (roundOver > 0) {
+      ch.kill();
+      return;
+    }
     ch.update(dt);
     if (!ch.alive || target.dead) return;
     const d = Math.hypot(ch.pos.x - target.pos.x, ch.pos.z - target.pos.z);
