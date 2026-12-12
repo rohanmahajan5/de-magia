@@ -172,7 +172,7 @@ export const DEFS: FxDef[] = [
     id: 'lut', label: 'Colour grading 3D LUT (pmndrs LUT3DEffect)', pipe: 'pmndrs', lib: 'postprocessing', stage: 'post',
     params: { grade: { v: lutNames[0], options: lutNames }, amount: n(1, 0, 1) },
     build(c, p) {
-      const e = new PP.LUT3DEffect(makeLUT(String(p.grade)));
+      const e = new PP.LUT3DEffect(makeLUT(String(p.grade)), { blendFunction: PP.BlendFunction.NORMAL });
       e.blendMode.opacity.value = +p.amount;
       return { passes: [fx(c, e)] };
     },
