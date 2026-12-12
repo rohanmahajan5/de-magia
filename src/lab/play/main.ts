@@ -279,7 +279,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
 
   addEventListener('keydown', (e) => {
     const playing = document.pointerLockElement === renderer.domElement;
-    if (playing && (['Space', 'Tab', 'KeyS', 'KeyD', 'KeyA'].includes(e.code) || e.ctrlKey)) e.preventDefault();
+    if (playing && ['Space', 'Tab', 'KeyS', 'KeyD', 'KeyA'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
@@ -294,8 +294,6 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       if (document.fullscreenElement) void document.exitFullscreen();
       else
         void document.documentElement.requestFullscreen().then(() => {
-          // In fullscreen Chrome lets the page keep Ctrl+W etc., so Ctrl-crouch cannot close the tab.
-          void (navigator as unknown as { keyboard?: { lock?: () => Promise<void> } }).keyboard?.lock?.();
           void renderer.domElement.requestPointerLock();
         });
     }
@@ -330,7 +328,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   const clock = new THREE.Clock();
 
   function step(dt: number): void {
-    const crouch = (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('KeyC')) && grounded;
+    const crouch = keys.has('KeyC') && grounded;
     sprintHeld = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && performance.now() - shiftDownAt >= TAP_MS && !crouch;
     const dir = inputDir();
     const moving = dir.lengthSq() > 0.01;
