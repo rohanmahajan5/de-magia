@@ -68,6 +68,8 @@ export interface Bolt {
   dir: THREE.Vector3;
   travelled: number;
   dist: number;
+  /** furthest the bolt flies before it fizzles */
+  range: number;
   speed: number;
   dead: boolean;
 }
@@ -726,7 +728,7 @@ export class Fighter {
       const left = new THREE.Vector3(fwd.z, 0, -fwd.x);
       const side = this.castLane === 'left' ? 0.42 : this.castLane === 'right' ? -0.42 : 0;
       const pos = this.pos.clone().addScaledVector(fwd, 0.5).addScaledVector(left, side).setY(this.castLane === 'top' ? 1.72 : 1.3);
-      this.bolts.push({ lane: this.castLane, pos, dir: fwd, travelled: 0, dist: Math.max(0.3, this.pos.distanceTo(f.pos) - 0.9), speed: 7.5, dead: false });
+      this.bolts.push({ lane: this.castLane, pos, dir: fwd, travelled: 0, dist: Math.max(0.3, this.pos.distanceTo(f.pos) - 0.9), range: 8, speed: 7.5, dead: false });
     }
   }
 
@@ -744,10 +746,15 @@ export class Fighter {
       b.dir.copy(fwd);
       b.pos.addScaledVector(b.dir, b.speed * dt);
       b.travelled += b.speed * dt;
-      b.dist = Math.max(b.travelled, Math.min(b.dist, b.travelled + Math.max(0, f.pos.distanceTo(b.pos) - 0.45)));
+      const reach = b.travelled + Math.max(0, f.pos.distanceTo(b.pos) - 0.45);
+      b.dist = Math.min(b.range, reach);
       if (b.travelled < b.dist) continue;
       b.dead = true;
       const point = b.pos.clone();
+      if (reach > b.range + 0.01) {
+        this.emit({ type: 'bolt', who: this, target: f, result: 'miss', point, damage: 0 });
+        continue;
+      }
       if (f.invuln || f.dead) {
         if (f.state === 'dodge') {
           f.slipUntil = f.clock + this.T.slipMs / 1000;
