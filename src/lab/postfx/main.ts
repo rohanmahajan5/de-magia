@@ -275,7 +275,7 @@ function frame() {
 world.load((s) => (hud.textContent = s)).then(() => {
   const e = q.get('env'), sh = q.get('shadows'), an = q.get('anim');
   if (q.get('solo')) applySolo(q.get('solo')!);
-  else if (q.get('pipe')) {
+  else if (['pmndrs', 'three', 'none'].includes(q.get('pipe') ?? '')) {
     note = 'Custom selection from URL.'; title = 'custom';
     applySelection(q.get('pipe') as PipeSel, Object.fromEntries((q.get('fx') ?? '').split(',').filter(Boolean).map((id) => [id, {}])), {});
   } else applyPreset(q.get('preset') && PRESETS[q.get('preset')!] ? q.get('preset')! : view.preset);
