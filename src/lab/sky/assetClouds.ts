@@ -42,7 +42,7 @@ export function createCloudCards() {
     geo.instanceCount = P.length;
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...uniforms, uA: { value: tex('a') }, uB: { value: tex('b') } },
-      transparent: true, depthWrite: false,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
         attribute vec4 aInst; attribute vec2 aInst2;
         uniform vec3 uLightDir; uniform float uCover;
