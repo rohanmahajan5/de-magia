@@ -657,6 +657,8 @@ export class Fighter {
       this.vel.addScaledVector(push, -2.8);
       this.attack = null;
       f.attack = null;
+      this.bufferedDir = null;
+      f.bufferedDir = null;
       this.mana = Math.min(100, this.mana + 12);
       f.mana = Math.min(100, f.mana + 12);
       this.setState('clash', this.T.clashRecoverMs);
@@ -756,6 +758,7 @@ export class Fighter {
       const flank = new THREE.Vector3(-to.z, 0, to.x).multiplyScalar(a.dir === 'left' ? -0.45 : 0.45);
       const dashVec = to.clone().multiplyScalar(0.9).add(flank).normalize();
       this.attack = null;
+      this.bufferedDir = null;
       this.dodge(dashVec, true);
     }
   }
