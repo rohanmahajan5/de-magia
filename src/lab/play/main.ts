@@ -313,8 +313,8 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     const mSprint = clipByName.get('Sprint_Loop') ? measureClipSpeed(body, clipByName.get('Sprint_Loop')!, footL, footR) : 0;
     if (mCrouch > 0.3) clipSpeed.crouch = mCrouch;
     if (mWalk > 0.3) clipSpeed.walk = mWalk;
-    if (mJog > 0.5) clipSpeed.jog = mJog;
-    if (mSprint > 1.0) clipSpeed.sprint = mSprint;
+    if (mJog > 0.5) clipSpeed.jog = Math.max(mJog, clipSpeed.walk * 1.2);
+    if (mSprint > 1.0) clipSpeed.sprint = Math.max(mSprint, clipSpeed.jog * 1.25);
   }
 
   // Foot-locking IK chains (Daniel Holden's contact-lock approach).
@@ -560,14 +560,14 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       const top = attacking
         ? 0
         : crouch
-          ? clipSpeed.crouch
+          ? SPEED.crouch
           : aiming
-            ? clipSpeed.walk
+            ? SPEED.walk
             : sprintHeld
-              ? clipSpeed.sprint
+              ? SPEED.sprint
               : locked
-                ? clipSpeed.jog * 0.8
-                : clipSpeed.jog;
+                ? SPEED.jog * 0.8
+                : SPEED.jog;
       const want = dir.clone().multiplyScalar(top);
       const reversing = moving && vel.lengthSq() > 1 && want.dot(vel) < 0;
       let rate = !moving || attacking ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
@@ -627,8 +627,8 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     );
 
     // Locomotion animation scaled against each clip's measured stance-foot speed.
-    const walkCut = (clipSpeed.walk + clipSpeed.jog) * 0.5;
-    const jogCut = (clipSpeed.jog + clipSpeed.sprint) * 0.5;
+    const walkCut = (SPEED.walk + SPEED.jog) * 0.5;
+    const jogCut = (SPEED.jog + SPEED.sprint) * 0.5;
     if (!grounded) anim.setLoco('Jump_Loop', 1, 0.12);
     else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
     else if (speed < 0.25) anim.setLoco(aiming ? 'Spell_Simple_Idle_Loop' : weapon === 'sword' ? 'Sword_Idle' : 'Idle_Loop');
