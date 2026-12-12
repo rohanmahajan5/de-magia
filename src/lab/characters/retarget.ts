@@ -73,7 +73,7 @@ export const RIG_MAPS: Record<string, RigMap> = {
   kaykit: mirror(
     {
       hips: 'hips', spine: 'spine', upperChest: 'chest', head: 'head',
-      leftUpperArm: 'upperarm.l', leftLowerArm: 'lowerarm.l', leftHand: 'wrist.l',
+      leftUpperArm: 'upperarm.l', leftLowerArm: 'lowerarm.l', leftHand: ['hand.l', 'wrist.l'],
       leftUpperLeg: 'upperleg.l', leftLowerLeg: 'lowerleg.l', leftFoot: 'foot.l', leftToes: 'toes.l',
     },
     '.l', '.r',
