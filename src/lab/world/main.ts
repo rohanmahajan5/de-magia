@@ -20,6 +20,7 @@ import type { PostPipeline } from '../vfx/core/post';
 import { SKINS, loadSkin, sourcePose, handFit, retarget, type Skin, type SkinId } from './skins';
 import { WeaponsRig, type CharId, type Weapon, type WeaponPoseInput } from './weapons';
 import { createDuelist } from './enemy';
+import { DuelEngagement } from './duelMode';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
@@ -86,7 +87,10 @@ const TUTORIAL: { on: string; text: string }[] = [
   { on: 'ability', text: 'With the Staff out, <kbd>Right click</kbd> switches to the next spell.' },
   { on: 'tree', text: 'Press <kbd>Tab</kbd> to switch tree: Kabbalah, Vedic, Daoist. Each has its own abilities.' },
   { on: 'inventory', text: 'Press <kbd>I</kbd> for the inventory. Click abilities there to choose which spells <kbd>Right click</kbd> cycles through.' },
-  { on: 'lock', text: 'Click the <kbd>Middle mouse</kbd> button to lock on to the enemy. Click again to release.' },
+  { on: 'lock', text: 'Click <kbd>Middle mouse</kbd> to lock on to the enemy. Click again to release.' },
+  { on: 'duel-enter', text: 'Near the duelist, press <kbd>E</kbd> (or <kbd>Middle mouse</kbd>) to enter <strong>1:1 Duel</strong> mode. Press <kbd>E</kbd> again or back away to leave.' },
+  { on: 'duel-attack', text: 'In 1:1 Duel, hold <kbd>Left click</kbd> to charge at the centre, drag slightly left / up / right to pick a lane, and release to strike (release at the centre to cancel). Two attacks in the same lane clash.' },
+  { on: 'duel-block', text: 'Hold <kbd>Right click</kbd> and drag into an incoming lane just before impact for a timed block or parry (release at the centre to cancel). Nothing persists once the action ends.' },
 ];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
 
@@ -560,6 +564,14 @@ class Animator {
       this.loco.reset().setEffectiveWeight(1).play();
       o.crossFadeTo(this.loco, fade, false);
     } else o.fadeOut(fade);
+  }
+
+  resetForExternal(): void {
+    this.oneShot = undefined;
+    this.onDone = undefined;
+    this.upper = undefined;
+    this.upperDone = undefined;
+    this.mixer.stopAllAction();
   }
 }
 
@@ -1051,6 +1063,53 @@ async function init(): Promise<void> {
 
   const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.root }, { x: originX, z: originZ });
 
+  const duelMode = new DuelEngagement({
+    scene,
+    camera,
+    clips: allClips,
+    heightAt,
+    playerRoot: player,
+    playerRigRoot: body,
+    enemyRoot: duel.root,
+    enemyRigRoot: duel.rigRoot,
+    resolveCollision: (pos, radius) => physics.resolvePlayerCollision(pos, radius),
+    getEnemyHp: () => duel.hp,
+    getPlayerHp: () => duel.playerHp,
+    isEnemyDown: () => duel.down,
+    isPlayerDown: () => duel.playerDown,
+    setEnemyExternalDuel: (on) => duel.setExternalDuel(on),
+    syncExternalHp: (eHp, pHp) => duel.syncExternalHp(eHp, pHp),
+    onEnter: () => {
+      interruptAttack();
+      rmbHeld = false;
+      lmbDownAt = -1;
+      charging = false;
+      if (chargeFx) {
+        chargeFx.stop();
+        chargeFx = null;
+      }
+      dashT = 0;
+      vel.set(0, 0, 0);
+      locked = true;
+      if (weapon !== 'sword') equip('sword');
+      interruptAttack();
+      pendingHits.length = 0;
+      beamT = -1;
+      anim.resetForExternal();
+    },
+    onExit: (outYaw, outPitch) => {
+      locked = false;
+      rmbHeld = false;
+      lmbDownAt = -1;
+      camYaw = outYaw;
+      camPitch = outPitch;
+      vel.set(0, 0, 0);
+      anim.setLoco('Sword_Idle');
+    },
+    onTutorialEvent: (ev) => tut(ev),
+  });
+  (window as unknown as Record<string, unknown>).__worldDuel = duelMode;
+
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
   function impactAt(pos: THREE.Vector3, color: number, scale = 1): void {
     const at = pos.clone();
@@ -1468,10 +1527,18 @@ async function init(): Promise<void> {
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
-    if (e.code === 'Space' && grounded && !anim.busy && !duel.playerDown) {
-      vy = JUMP_SPEED;
-      grounded = false;
+    if (e.code === 'Space') {
+      if (duelMode.active) duelMode.triggerDodge();
+      else if (grounded && !anim.busy && !duel.playerDown) {
+        vy = JUMP_SPEED;
+        grounded = false;
+      }
     }
+    if (e.code === 'KeyE' && !invOpen && !wheelOpen) {
+      if (duelMode.active) duelMode.exit(true);
+      else duelMode.enter(yaw);
+    }
+    if (e.code === 'Escape' && !invOpen && duelMode.active) duelMode.exit(true);
     if (e.code === 'Tab') {
       e.preventDefault();
       setTree((treeIdx + 1) % TREES.length);
@@ -1486,7 +1553,10 @@ async function init(): Promise<void> {
     if (e.code === 'KeyI' || (e.code === 'Escape' && invOpen)) toggleInventory(!invOpen);
     if (e.code === 'Digit1') equip('fists');
     if (e.code === 'Digit2') equip('sword');
-    if (e.code === 'Digit3') equip('staff');
+    if (e.code === 'Digit3') {
+      if (duelMode.active) duelMode.exit(true);
+      equip('staff');
+    }
     if (e.code === 'KeyM') {
       const order: MoodId[] = ['teyvat', 'erdtree', 'glintstone'];
       applyMood(order[(order.indexOf(currentMood) + 1) % order.length]);
@@ -1507,13 +1577,17 @@ async function init(): Promise<void> {
   addEventListener('keyup', (e) => {
     keys.delete(e.code);
     if (e.code === 'KeyQ') closeWheel();
-    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && performance.now() - shiftDownAt < TAP_MS) startDash();
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && performance.now() - shiftDownAt < TAP_MS) {
+      if (duelMode.active) duelMode.triggerDodge();
+      else startDash();
+    }
   });
   addEventListener('blur', () => {
     keys.clear();
     rmbHeld = false;
     lmbDownAt = -1;
     closeWheel(false);
+    duelMode.cancelGestures();
     lastMouseX = lastMouseY = null;
   });
   document.documentElement.addEventListener('mouseleave', () => {
@@ -1536,6 +1610,10 @@ async function init(): Promise<void> {
       wheelVec.y += dy;
       if (wheelVec.length() > 110) wheelVec.setLength(110);
       updateWheel();
+      return;
+    }
+    if (duelMode.active && active && !invOpen) {
+      duelMode.onMouseMove(dx, dy);
       return;
     }
     if (lmbDownAt >= 0 && weapon !== 'staff') {
@@ -1561,8 +1639,20 @@ async function init(): Promise<void> {
     if (wheelOpen || invOpen) return;
     if (e.button === 1) {
       e.preventDefault();
-      locked = !locked && dummyDown <= 0;
-      tut('lock');
+      if (duelMode.active) {
+        duelMode.exit(true);
+      } else if (duelMode.canEngage()) {
+        duelMode.enter(yaw);
+        tut('lock');
+      } else {
+        locked = !locked && dummyDown <= 0;
+        tut('lock');
+      }
+      return;
+    }
+    if (duelMode.active) {
+      duelMode.onMouseDown(e.button, e.timeStamp);
+      return;
     }
     if (e.button === 2) {
       rmbHeld = true;
@@ -1579,6 +1669,10 @@ async function init(): Promise<void> {
     }
   });
   addEventListener('mouseup', (e) => {
+    if (duelMode.active) {
+      duelMode.onMouseUp(e.button, e.timeStamp);
+      return;
+    }
     if (e.button === 2) rmbHeld = false;
     if (e.button === 0 && lmbDownAt >= 0) {
       const held = performance.now() - lmbDownAt;
@@ -1656,6 +1750,7 @@ async function init(): Promise<void> {
     invEl.querySelectorAll<HTMLElement>('[data-tree-head]').forEach((h) => h.classList.toggle('current', Number(h.dataset.treeHead) === treeIdx));
   }
   function equip(w: Weapon): void {
+    if (duelMode.active && w !== 'sword') duelMode.exit(true);
     weapon = w;
     tut(`weapon-${w}`);
     refreshInventory();
@@ -1713,6 +1808,7 @@ async function init(): Promise<void> {
     closeWheel(false);
     lmbDownAt = -1;
     rmbHeld = false;
+    if (open && duelMode.active) duelMode.exit(true);
     if (open) document.exitPointerLock();
     else if (active) tryPointerLock();
   }
@@ -1774,6 +1870,64 @@ async function init(): Promise<void> {
     skyU.uTime.value = elapsed;
     vegShared.uTime.value = elapsed;
     skyU.uCloudOffset.value.set(elapsed * 0.004, elapsed * 0.0015);
+
+    if (duelMode.active) {
+      const res = duelMode.step(dt, { keys, camPos, camLook });
+      yaw = res.yaw;
+      camYaw = res.camYaw;
+      camPitch = res.camPitch;
+      dummyDown = duel.down ? 1 : 0;
+      aimReticle.style.display = 'none';
+      reticle.style.display = 'none';
+      chargeEl.style.display = 'none';
+      sun.position.copy(player.position).addScaledVector(skyU.uLightDir.value, 28);
+      sun.target.position.copy(player.position);
+      sky.uniforms.uCamXZ.value.set(camera.position.x, camera.position.z);
+      const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
+      statusEl.textContent = `${MOODS[currentMood].label} · 1:1 Duel · ${loadoutLabel()} · ${res.speed.toFixed(1)} m/s${plNote}`;
+      physics.step(dt);
+      weapons.setVisible('sword');
+      const duelPose: WeaponPoseInput = {
+        dt,
+        elapsed,
+        weapon: 'sword',
+        char: currentChar,
+        aiming: false,
+        stance: false,
+        charging: false,
+        chargeK: 0,
+        aimBlend: 0,
+        speed: res.speed,
+        grounded: true,
+        dashing: false,
+        attacking: false,
+        aimPoint: frameAim,
+        playerPos: player.position,
+        playerYaw: yaw,
+      };
+      weapons.applyPose(duelPose);
+      if (currentChar === 'vita') {
+        retargeter.apply();
+      } else {
+        const skin = skins.get(currentChar);
+        if (skin) retarget(srcPose, skin.pose);
+      }
+      duel.syncExternalVisual();
+      weapons.postRetarget(duelPose);
+      const swordRoot = weapons.getSwordRoot(currentChar);
+      if (swordRoot && res.attacking) {
+        swordRoot.updateWorldMatrix(true, true);
+        const len = bladeLen[currentChar] ?? 0.95;
+        bladeBase.set(0, len * 0.3, 0).applyMatrix4(swordRoot.matrixWorld);
+        bladeTip.set(0, len * 0.95, 0).applyMatrix4(swordRoot.matrixWorld);
+        bladeTrail.update(dt, MOODS[currentMood].spellColor, bladeBase, bladeTip);
+      } else {
+        bladeTrail.update(dt, MOODS[currentMood].spellColor);
+      }
+      return;
+    }
+    duelMode.updateIdle(dt, locked, weapon !== 'staff', yaw, active);
+    if (duelMode.active) return;
 
     aiming = false; // casting has no aim mode: the reticle is the aim, right click cycles spells
     stance = rmbHeld && weapon !== 'staff';

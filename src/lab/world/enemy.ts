@@ -269,6 +269,7 @@ type State = 'idle' | 'approach' | 'circle' | 'cast' | 'windup' | 'strike' | 're
 
 export class Duelist {
   readonly root = new THREE.Group();
+  readonly rigRoot: THREE.Object3D;
   hp = MAX_HP;
   playerHp = PLAYER_MAX_HP;
 
@@ -313,6 +314,7 @@ export class Duelist {
   private cast = 0;
 
   constructor(private o: DuelistOptions, fighter: THREE.Object3D, katana: THREE.Object3D, private skin?: Skin) {
+    this.rigRoot = fighter;
     repaint(fighter);
     this.root.add(fighter);
     const tpose = o.clips.find((c) => c.name === 'A_TPose');
@@ -418,6 +420,52 @@ export class Duelist {
 
   chest(): THREE.Vector3 {
     return new THREE.Vector3(this.root.position.x, this.root.position.y + 1.2, this.root.position.z);
+  }
+
+  /** Hands control of the duelist rig/HUD to DuelEngagement during 1:1 duel mode. */
+  setExternalDuel(on: boolean): void {
+    this.clearTell();
+    this.attack = null;
+    this.chain = 0;
+    this.vel.set(0, 0, 0);
+    if (on) {
+      if (!this.down) this.enter('idle');
+      this.hud.guard.style.display = 'none';
+      for (const b of this.bolts) {
+        disposeTree(b.head);
+        disposeTree(b.tail.mesh);
+      }
+      this.bolts.length = 0;
+      this.rig.mixer.stopAllAction();
+    } else {
+      this.yaw = this.root.rotation.y;
+      if (!this.down) {
+        this.rig.setLoco('Sword_Idle');
+        this.enter('idle');
+        this.cooldown = 1.1;
+      }
+      this.syncBars();
+    }
+  }
+
+  /** Syncs HP changes (and death/down states) from DuelEngagement back to the world HUD & respawn timers. */
+  syncExternalHp(enemyHp: number, playerHp: number): void {
+    this.hp = Math.max(0, Math.min(MAX_HP, enemyHp));
+    this.playerHp = Math.max(0, Math.min(PLAYER_MAX_HP, playerHp));
+    this.syncBars();
+    if (this.hp <= 0 && !this.down) {
+      this.enter('dead');
+      this.rig.play('Death01', 0, 1, 0.1);
+    }
+    if (this.playerHp <= 0 && this.playerDownT <= 0) {
+      this.playerDownT = 4.5;
+      this.o.onPlayerDown();
+    }
+  }
+
+  /** Retargets the enemy's visible skin from its animated rig while driven externally by DuelEngagement. */
+  syncExternalVisual(): void {
+    if (this.srcPose && this.skin) retarget(this.srcPose, this.skin.pose);
   }
 
   /** Damage from any player attack or spell. */
