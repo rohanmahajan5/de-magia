@@ -664,8 +664,8 @@ async function init(): Promise<void> {
       player.pressAttack(aimLane, e.timeStamp);
     }
     if (e.button === 2) {
-      if (trace) trace = null; // RMB immediately cancels incant into an emergency lane block!
       player.throwBlock(aimLane);
+      if (player.state !== 'incant') trace = null; // RMB cancels incant into an emergency lane block
     }
   });
   addEventListener('mouseup', (e) => {
@@ -703,8 +703,8 @@ async function init(): Promise<void> {
     if (e.code === 'KeyR' || e.code === 'Digit3') startPlayerIncant(2);
     if (e.code === 'Space') {
       e.preventDefault();
-      if (trace) trace = null;
       player.dodge(player.move.lengthSq() > 0.01 ? player.move : new THREE.Vector3());
+      if (player.state !== 'incant') trace = null;
     }
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
