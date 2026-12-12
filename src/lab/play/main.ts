@@ -418,7 +418,11 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     attackT = 0;
     attackReach = MELEE_REACH;
     // Attacks aim at the target when locked on (unless over-the-shoulder aiming), otherwise where the camera looks.
-    if (!locked || aiming) yaw = camYaw + Math.PI;
+    if (locked && !aiming && dummyDown <= 0) {
+      yaw = Math.atan2(dummy.position.x - player.position.x, dummy.position.z - player.position.z);
+    } else if (!locked || aiming) {
+      yaw = camYaw + Math.PI;
+    }
     if (weapon === 'staff') {
       attackKind = 'spell';
       attackHitAt = 0.16;
