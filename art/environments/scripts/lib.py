@@ -158,7 +158,9 @@ def _img(path, noncolor=False):
 def derive_diffuse(tex, tag, tint=(1, 1, 1), sat=1.0, bright=1.0, contrast=1.0):
     """Write a recoloured copy of a Poly Haven diffuse map into the cache and return its path."""
     from_path = os.path.join(CACHE, "textures", tex, "diff.jpg")
-    out = os.path.join(CACHE, "derived", f"{tex}__{tag}.jpg")
+    import hashlib
+    key = hashlib.md5(repr((tint, sat, bright, contrast)).encode()).hexdigest()[:8]
+    out = os.path.join(CACHE, "derived", f"{tex}__{tag}_{key}.jpg")
     if os.path.exists(out):
         return out
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -763,7 +765,7 @@ def export(env_id, save_blend=True):
     raw = os.path.join(CACHE, "export")
     os.makedirs(raw, exist_ok=True)
     if save_blend:
-        bpy.ops.file.make_paths_relative() if bpy.data.filepath else None
+        # Textures stay external (in _cache, rebuilt by fetch_assets.py + this script) to keep the .blend small.
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ART, env_id + ".blend"), compress=True,
                                     relative_remap=True)
     for o in bpy.context.view_layer.objects:

@@ -13,7 +13,7 @@ man = Manifest(ID, "Surya Kund")
 # Elden Ring Leyndell gilding. Rose-orange sandstone, cream trim, gold finials, pink lotus.
 M_red = pbr("ved_sandstone", "red_sandstone_wall", 2.6, recolor=dict(sat=1.5, bright=1.5, tint=(1.25, 0.82, 0.62)))
 M_cream = pbr("ved_cream", "sandstone_blocks_05", 2.8, recolor=dict(sat=1.1, bright=1.2, tint=(1.06, 0.98, 0.86)))
-M_floor = pbr("ved_floor", "marble_01", 3.0, recolor=dict(sat=1.3, bright=0.72, tint=(1.1, 0.95, 0.8)))
+M_floor = pbr("ved_floor", "marble_01", 3.0, recolor=dict(sat=1.15, bright=0.98, tint=(1.08, 0.96, 0.82)))
 M_pave = pbr("ved_pave", "red_sandstone_pavement", 3.0, recolor=dict(sat=1.4, bright=1.9, tint=(1.2, 0.85, 0.7)))
 M_ground = pbr("ved_ground", "aerial_grass_rock", 9.0, recolor=dict(sat=1.5, bright=1.25, tint=(0.8, 1.1, 0.62)))
 M_bark = pbr("ved_bark", "pine_bark", 1.2, recolor=dict(sat=0.8, bright=1.1))

@@ -36,6 +36,6 @@ export const vedic: EnvironmentDef = {
     { name: 'Approach', pos: [0, 2.4, 27], target: [0, 5.5, -20] },
     { name: 'Duel', pos: [1.6, 1.8, 9.5], target: [0, 4.5, -20] },
     { name: 'Overview', pos: [25, 22, 22], target: [0, 1, -2] },
-    { name: 'Shrine', pos: [2.5, 2.2, -8.5], target: [-0.5, 7, -22] },
+    { name: 'Shrine', pos: [3, 2.0, -4], target: [-0.5, 8, -22] },
   ],
 };

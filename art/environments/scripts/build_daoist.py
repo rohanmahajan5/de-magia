@@ -11,7 +11,7 @@ man = Manifest(ID, "Cloud-Gate Terrace")
 # ---- materials
 # Palette from references: Genshin Qingyun Peak / Jueyun Karst (blue-grey karst, deep green pines, saturated sky),
 # Chenyu Vale (jade, teal), Liyue vermilion-and-gold timber; Elden Ring glintstone cyan for the magic accents.
-M_stone = pbr("dao_paving", "stone_tiles_02", 3.0, recolor=dict(sat=0.9, bright=0.6, tint=(0.85, 0.95, 1.06)))
+M_stone = pbr("dao_paving", "stone_tiles_02", 3.0, recolor=dict(sat=0.9, bright=0.82, tint=(0.88, 0.97, 1.06)))
 M_block = pbr("dao_blocks", "japanese_stone_wall", 2.6, recolor=dict(sat=0.9, bright=1.3, tint=(0.95, 1.0, 1.05)))
 M_rock = pbr("dao_karst", "rock_face_03", 12.0, recolor=dict(sat=1.1, bright=1.25, tint=(0.8, 0.92, 1.12)))
 M_moss = pbr("dao_moss", "mossy_rock", 6.0, recolor=dict(sat=1.4, bright=1.0, tint=(0.7, 1.1, 0.7)))

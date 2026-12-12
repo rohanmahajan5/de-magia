@@ -37,6 +37,6 @@ export const daoist: EnvironmentDef = {
     { name: 'Approach', pos: [9, 4.5, 30], target: [0, 5, -10] },
     { name: 'Duel', pos: [3, 1.7, 10], target: [0, 3.2, -12] },
     { name: 'Overview', pos: [-26, 22, 22], target: [0, 1, -2] },
-    { name: 'Shrine', pos: [-6, 2.2, -4], target: [0, 6.5, -22] },
+    { name: 'Shrine', pos: [-2.5, 2.0, -2], target: [0, 6.5, -22] },
   ],
 };
