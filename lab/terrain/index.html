@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: terrain</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font: 13px/1.4 system-ui, sans-serif; color: #eee; }
+      canvas { display: block; }
+      #panel { position: fixed; top: 0; left: 0; bottom: 0; width: 300px; overflow-y: auto; background: rgba(16, 20, 28, 0.82); padding: 12px; box-sizing: border-box; }
+      #panel h1 { font-size: 15px; margin: 0 0 8px; }
+      #panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; margin: 14px 0 6px; color: #9ab; }
+      #panel button { display: block; width: 100%; text-align: left; margin: 2px 0; padding: 6px 8px; background: #263040; color: #eee; border: 1px solid #3a4658; border-radius: 4px; cursor: pointer; font: inherit; }
+      #panel button.on { background: #c9a44a; color: #111; border-color: #c9a44a; }
+      #panel .row { display: flex; gap: 4px; }
+      #panel .row button { text-align: center; }
+      #panel label { display: block; margin: 3px 0; }
+      #info { margin-top: 10px; padding: 8px; background: rgba(0, 0, 0, 0.35); border-radius: 4px; white-space: pre-wrap; }
+      #help { color: #9ab; margin-top: 10px; }
+      #status { position: fixed; right: 10px; bottom: 8px; color: #fff; text-shadow: 0 1px 2px #000; }
+      body.noui #panel, body.noui #status { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="panel">
+      <h1>Terrain lab</h1>
+      <h2>Landscapes</h2>
+      <div id="landscapes"></div>
+      <h2>Techniques / pieces</h2>
+      <div id="techniques"></div>
+      <h2>Camera</h2>
+      <div class="row" id="cams"></div>
+      <h2>Shading toggles</h2>
+      <label>Look: photo PBR <input id="paint" type="range" min="0" max="1" step="0.05" /> painted</label>
+      <label><input id="triplanar" type="checkbox" /> Triplanar cliffs</label>
+      <label><input id="antitile" type="checkbox" /> Anti-tiling (two-scale blend)</label>
+      <label><input id="heightblend" type="checkbox" /> Height-based layer blend</label>
+      <label><input id="fog" type="checkbox" checked /> Fog + mist</label>
+      <label><input id="wire" type="checkbox" /> Wireframe</label>
+      <label><input id="figure" type="checkbox" checked /> 1.8 m scale figure</label>
+      <label>Debug <select id="debug"><option value="0">off</option><option value="1">layer weights</option><option value="2">slope</option><option value="3">shading normal</option></select></label>
+      <div id="info"></div>
+      <div id="help">Drag: orbit. Right-drag: pan. Wheel: zoom. WASD + Q/E: fly (Shift = fast). H: hide panel.</div>
+    </div>
+    <div id="status">loading…</div>
+    <script type="module" src="/src/lab/terrain/main.ts"></script>
+  </body>
+</html>
