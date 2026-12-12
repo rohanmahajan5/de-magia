@@ -278,7 +278,8 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   }
 
   addEventListener('keydown', (e) => {
-    if (['Space', 'Tab', 'KeyS', 'KeyD', 'KeyA'].includes(e.code) || e.ctrlKey) e.preventDefault();
+    const playing = document.pointerLockElement === renderer.domElement;
+    if (playing && (['Space', 'Tab', 'KeyS', 'KeyD', 'KeyA'].includes(e.code) || e.ctrlKey)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
