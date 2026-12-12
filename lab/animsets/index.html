@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: combat animation sets</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 Inter, system-ui, sans-serif; color: #1d2433; background: #bfe3ff; }
+      #view { position: fixed; inset: 0 0 0 320px; }
+      #list { position: fixed; left: 0; top: 0; bottom: 0; width: 320px; overflow-y: auto; background: #fbfaf6; border-right: 1px solid #d9d4c4; box-sizing: border-box; }
+      #list header { padding: 12px 14px 8px; position: sticky; top: 0; background: #fbfaf6; z-index: 1; border-bottom: 1px solid #e6e1d2; }
+      #list h1 { font-size: 15px; margin: 0 0 6px; }
+      #filters label { margin-right: 8px; white-space: nowrap; }
+      details { border-bottom: 1px solid #ece8da; }
+      summary { padding: 7px 14px; font-weight: 600; cursor: pointer; background: #f3efe2; }
+      summary span { font-weight: 400; color: #7a7566; }
+      .item { display: flex; gap: 6px; align-items: baseline; width: 100%; text-align: left; border: 0; background: none; padding: 5px 14px; font: inherit; color: inherit; cursor: pointer; }
+      .item:hover { background: #eef6ff; }
+      .item.on { background: #d6ebff; }
+      .tag { font-size: 10px; padding: 0 5px; border-radius: 3px; color: #fff; flex: none; }
+      .keep { background: #2f9e62; } .maybe { background: #d89a1d; } .drop { background: #c4534d; }
+      .src { font-size: 9px; color: #6b7285; flex: none; width: 54px; overflow: hidden; text-overflow: ellipsis; }
+      #info { position: fixed; right: 14px; top: 14px; width: 330px; background: rgba(255,255,255,.88); border: 1px solid #cfd8e6; border-radius: 6px; padding: 10px 12px; }
+      #info h2 { font-size: 14px; margin: 0 0 4px; }
+      #info a { color: #1c63c7; }
+      #info p { margin: 4px 0; }
+      #bar { position: fixed; left: 334px; right: 14px; bottom: 14px; background: rgba(255,255,255,.88); border: 1px solid #cfd8e6; border-radius: 6px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      #bar input[type=range] { vertical-align: middle; }
+      #scrub { flex: 1; min-width: 160px; }
+      button.ctl { font: inherit; padding: 3px 10px; border: 1px solid #b9c4d6; border-radius: 4px; background: #fff; cursor: pointer; }
+      #status { color: #6b7285; }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+    <nav id="list">
+      <header>
+        <h1>Combat animation sets</h1>
+        <div id="filters"></div>
+      </header>
+      <div id="groups"></div>
+    </nav>
+    <div id="info"></div>
+    <div id="bar">
+      <button class="ctl" id="play">Pause</button>
+      <input type="range" id="scrub" min="0" max="1" step="0.001" value="0" />
+      <span id="time">0.00</span>
+      <label>Speed <input type="range" id="speed" min="0.1" max="1.5" step="0.05" value="1" /> <span id="speedv">1.00</span></label>
+      <label><input type="checkbox" id="follow" checked /> Follow</label>
+      <label><input type="checkbox" id="skel" /> Skeleton</label>
+      <label><input type="checkbox" id="ghost" checked /> Source rig</label>
+      <label><input type="checkbox" id="fx" checked /> Trail / glow</label>
+      <span id="status"></span>
+    </div>
+    <script type="module" src="/src/lab/animsets/main.ts"></script>
+  </body>
+</html>
