@@ -364,10 +364,15 @@ export async function buildPipeline(pipe: Pipe, enabled: { def: FxDef; p: Record
   const ctx: Ctx = { ...base, composer };
   for (const e of enabled) built.push(await e.def.build(ctx, e.p));
   if (pipe === 'three') {
-    const rep = built.find((b) => b.replacesRender);
+    const reps = built.filter((b) => b.replacesRender);
+    const rep = reps[0];
+    if (reps.length > 1) base.warn('SSAA and RenderPixelatedPass both replace the scene render; only the first one enabled is used.');
     if (rep) rep.passes.forEach((p) => composer.addPass(p));
     else composer.addPass(new TRenderPass(world.scene, camera));
-    enabled.forEach((e, i) => { if (e.def.stage === 'pre' && !built[i].replacesRender) built[i].passes.forEach((p) => composer.addPass(p)); });
+    // SSRPass re-renders the scene and ignores its input, so it has to run before the passes that blend onto the frame.
+    const pre = enabled.map((e, i) => ({ e, b: built[i] })).filter((x) => x.e.def.stage === 'pre' && !x.b.replacesRender);
+    pre.sort((a, b) => +(b.e.def.id === 't.ssr') - +(a.e.def.id === 't.ssr'));
+    pre.forEach((x) => x.b.passes.forEach((p) => composer.addPass(p)));
     composer.addPass(new OutputPass());
     enabled.forEach((e, i) => { if (e.def.stage === 'post') built[i].passes.forEach((p) => composer.addPass(p)); });
   } else {
