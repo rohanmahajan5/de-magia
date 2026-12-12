@@ -23,7 +23,7 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 30
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.maxDistance = 120;
-orbit.maxPolarAngle = Math.PI * 0.52;
+orbit.maxPolarAngle = Math.PI * 0.9;
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
