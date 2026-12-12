@@ -181,7 +181,7 @@ incantCanvas.addEventListener('pointerdown', (e) => {
   if (res) completeCast(res);
 });
 
-incantCanvas.addEventListener('pointermove', (e) => {
+window.addEventListener('pointermove', (e) => {
   if (!activeSession) return;
   const p = overlay.toNorm(e.clientX, e.clientY);
   const res = handlePointerMove(activeSession, p.x, p.y);
