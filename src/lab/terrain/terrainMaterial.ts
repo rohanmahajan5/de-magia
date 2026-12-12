@@ -218,6 +218,8 @@ export async function loadTextureArray(urls: string[], size: number, srgb: boole
   const imgs = await Promise.all(urls.map(loadImage));
   const data = new Uint8Array(size * size * 4 * imgs.length);
   imgs.forEach((img, i) => data.set(imageData(img, size), i * size * size * 4));
+  // rows are uploaded top-first (v flipped), so GL normal maps need their green channel inverted to match
+  if (!srgb) for (let i = 1; i < data.length; i += 4) data[i] = 255 - data[i];
   const tex = new THREE.DataArrayTexture(data, size, size, imgs.length);
   tex.format = THREE.RGBAFormat;
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
