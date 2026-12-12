@@ -1,0 +1,14 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #14161b; color: #e9e4d6; font: 14px/1.4 system-ui, sans-serif; }
+#view { position: fixed; inset: 0 0 0 260px; }
+#panel { position: fixed; left: 0; top: 0; bottom: 0; width: 260px; overflow-y: auto; padding: 16px; background: #1b1e25; border-right: 1px solid #2c313c; }
+#panel h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; color: #e2c27a; }
+.hint { margin: 0 0 12px; color: #8d93a1; font-size: 12px; }
+#list h2 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #8d93a1; }
+#list button { display: block; width: 100%; margin: 0 0 4px; padding: 7px 10px; text-align: left; color: inherit; background: #242832; border: 1px solid #2f3441; border-radius: 6px; cursor: pointer; font: inherit; }
+#list button:hover { border-color: #e2c27a; }
+#list button.on { background: #e2c27a; color: #17191e; border-color: #e2c27a; font-weight: 600; }
+#bar { position: fixed; left: 260px; right: 0; bottom: 0; display: flex; gap: 20px; align-items: center; padding: 10px 16px; background: rgba(20, 22, 27, 0.85); border-top: 1px solid #2c313c; }
+#now { flex: 1; font-weight: 600; }
+#bar label { display: flex; gap: 6px; align-items: center; color: #b9bdc7; }
+#bar button { padding: 6px 12px; background: #242832; color: inherit; border: 1px solid #2f3441; border-radius: 6px; cursor: pointer; }
