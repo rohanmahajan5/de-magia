@@ -669,6 +669,7 @@ export class Fighter {
 
   getParried(): void {
     this.attack = null;
+    this.buffered = null;
     this.spend(26);
     this.setState('stagger', this.T.parryStagger, 'Idle_Shield_Break');
   }
@@ -692,6 +693,8 @@ export class Fighter {
 
     this.attack = null;
     f.attack = null;
+    this.buffered = null;
+    f.buffered = null;
     this.setState('bounce', 260);
     f.setState('bounce', 260);
     this.emit({ type: 'clash', lane: a.lane, point });
