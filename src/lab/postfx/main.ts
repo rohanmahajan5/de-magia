@@ -162,6 +162,8 @@ async function rebuild() {
   const old = pipeline;
   pipeline = null;
   old?.dispose();
+  // The pmndrs composer turns autoClear off; the plain renderer and three addon passes need it on.
+  renderer.autoClear = true;
   renderer.toneMapping = view.pipeline === 'pmndrs' ? THREE.NoToneMapping : TONE[view.rendererToneMapping];
   renderer.toneMappingExposure = view.exposure;
   if (view.pipeline === 'none') return;
