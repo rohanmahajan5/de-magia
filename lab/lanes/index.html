@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Three-Lane Interactions</title>
+    <link rel="stylesheet" href="/src/lab/lanes/lanes.css" />
+  </head>
+  <body class="mode-viewer">
+    <div id="view"></div>
+
+    <div id="topbar">
+      <div class="bars">
+        <div class="bar me">
+          <div class="head"><span>You</span><span id="score-me">0</span></div>
+          <div class="hp"><div class="fill" id="hp-me"></div></div>
+          <div class="st"><div class="fill" id="st-me"></div></div>
+        </div>
+        <div class="bar foe">
+          <div class="head"><span id="foe-label">Duelist</span><span id="score-foe">0</span></div>
+          <div class="hp"><div class="fill" id="hp-foe"></div></div>
+          <div class="st"><div class="fill" id="st-foe"></div></div>
+        </div>
+      </div>
+
+      <div class="controls-top">
+        <div class="seg-btn-group">
+          <button id="btn-mode-viewer" class="active">Matrix Viewer</button>
+          <button id="btn-mode-duel">1v1 Duel</button>
+        </div>
+        <div class="seg-btn-group" id="ai-group" style="display:none">
+          <button data-ai="novice">Novice</button>
+          <button data-ai="duelist" class="active">Duelist</button>
+          <button data-ai="master">Master</button>
+        </div>
+        <a class="pill" href="/lab/">All Labs</a>
+      </div>
+    </div>
+
+    <div id="callout"></div>
+
+    <!-- Center drag-to-lane reticle (visible only while holding LMB/RMB in Duel mode) -->
+    <div id="drag-reticle">
+      <svg viewBox="0 0 156 156">
+        <path class="arc" data-lane="top" d="M 48 34 A 56 56 0 0 1 108 34 L 99 48 A 40 40 0 0 0 57 48 Z" />
+        <path class="arc" data-lane="left" d="M 34 108 A 56 56 0 0 1 34 48 L 48 57 A 40 40 0 0 0 48 99 Z" />
+        <path class="arc" data-lane="right" d="M 122 48 A 56 56 0 0 1 122 108 L 108 99 A 40 40 0 0 0 108 57 Z" />
+        <circle class="center-ring" cx="78" cy="78" r="22" />
+        <circle class="charge-ring" id="charge-ring" cx="78" cy="78" r="28" stroke-dasharray="175.9" stroke-dashoffset="175.9" />
+        <circle class="dot" id="drag-dot" cx="78" cy="78" r="5" />
+        <text class="cancel-hint" id="drag-hint" x="78" y="81">HOLD</text>
+      </svg>
+    </div>
+
+    <!-- Visual Matrix Viewer Dock -->
+    <div id="matrix-dock">
+      <div class="matrix-toolbar">
+        <div class="tool-cluster">
+          <span class="tool-label">Lane</span>
+          <button class="tool-btn" data-lane="left">← Left</button>
+          <button class="tool-btn" data-lane="top">↑ Top</button>
+          <button class="tool-btn active" data-lane="right">→ Right</button>
+          <button class="tool-btn" id="btn-replay">↻ Replay (R)</button>
+          <button class="tool-btn" id="btn-slow">0.5× Slow</button>
+          <button class="tool-btn" id="btn-cycle">▶ Cycle</button>
+        </div>
+        <div class="chip-readout" id="chip-readout">
+          <span class="chip">Click any cell to stage paired exchange</span>
+        </div>
+      </div>
+      <div class="matrix-grid" id="matrix-grid"></div>
+    </div>
+
+    <!-- Duel Mode Controls Bar -->
+    <div id="duel-dock">
+      <span><b>Hold LMB + Drag ←↑→</b> charge &amp; throw (release center = cancel)</span>
+      <span>·</span>
+      <span><b>Hold RMB + Drag ←↑→</b> timed block / parry</span>
+      <span>·</span>
+      <span><b>WASD</b> move · <b>Space</b> dodge · <b>Tab</b> matrix</span>
+    </div>
+
+    <div id="start-overlay">
+      <div id="start-box">
+        <h1>Three-Lane Interactions</h1>
+        <p id="start-status">Loading fighters and courtyard…</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/lab/lanes/main.ts"></script>
+  </body>
+</html>
