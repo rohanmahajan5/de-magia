@@ -43,6 +43,9 @@ export interface DuelFrame {
   yaw: number;
   attacking: boolean;
   dodging: boolean;
+  /** Left click is held for a melee attack: the lane dragged to so far, null while still in the middle. */
+  winding?: boolean;
+  lane?: GuardDir | null;
 }
 
 interface AttackDef {
@@ -289,7 +292,7 @@ export class Duelist {
   private guard: GuardDir = 'top';
   private guardAt = -10;
   /** Lane the player's current melee attack was thrown into, and the lane the duelist's block covers. */
-  private playerLane: GuardDir = 'top';
+  playerLane: GuardDir = 'top';
   private blockLane: GuardDir = 'top';
   /** The player's own guard channel, drawn around the player rather than on the enemy. */
   private mine!: HTMLDivElement;
@@ -475,12 +478,10 @@ export class Duelist {
 
     // Player reading: react to the start of a player attack with a block or a side-step.
     if (f.attacking && !this.prevAttacking && dist < 4.2 && (this.state === 'circle' || this.state === 'approach' || this.state === 'recover' && this.stateT > 0.3)) {
-      this.playerLane = this.guard;
       const r = Math.random();
       if (r < 0.34) this.startGuard();
       else if (r < 0.52 && this.t - this.lastDodge > 2.5) this.startDodge(faceYaw);
     }
-    if (f.attacking && !this.prevAttacking) this.playerLane = this.guard;
     this.prevAttacking = f.attacking;
 
     if (this.playerHp <= 0) {
@@ -995,11 +996,11 @@ export class Duelist {
       this.calloutT -= 1 / 60;
       if (this.calloutT <= 0) this.hud.callout.classList.remove('show');
     }
-    this.mine.classList.toggle('show', (f.stance || f.attacking) && this.playerHp > 0);
-    this.mine.classList.toggle('atk', f.attacking);
-    const lane = f.attacking ? this.playerLane : this.guard;
+    this.mine.classList.toggle('show', (f.stance || f.attacking || !!f.winding) && this.playerHp > 0);
+    this.mine.classList.toggle('atk', f.attacking || !!f.winding);
+    const lane = f.winding ? f.lane ?? 'none' : f.attacking ? this.playerLane : this.guard;
     this.mine.dataset.dir = lane;
-    this.mine.querySelector('.lbl')!.textContent = `${f.attacking ? 'Attacking' : 'Guarding'} ${lane}`;
+    this.mine.querySelector('.lbl')!.textContent = f.winding ? (f.lane ? `Release: attack ${f.lane}` : 'Drag left, up or right') : `${f.attacking ? 'Attacking' : 'Guarding'} ${lane}`;
     const g = this.hud.guard;
     const show = !this.down && dist < 9 && this.playerHp > 0;
     const p = this.chest().project(this.o.camera);

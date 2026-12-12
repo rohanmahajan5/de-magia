@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GuardDir } from './enemy';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadHeightfield } from '../terrain/heightfield';
 import { loadTextureArray, makeTerrainMaterial, terrainGlobals, type LayerDef } from '../terrain/terrainMaterial';
@@ -75,9 +76,9 @@ const TUTORIAL: { on: string; text: string }[] = [
   { on: 'move', text: 'Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and look with the mouse. Hold <kbd>Shift</kbd> to sprint.' },
   { on: 'roll', text: 'Tap <kbd>Shift</kbd> to roll. Rolling through an attack avoids it.' },
   { on: 'weapon-sword', text: 'Press <kbd>2</kbd> to draw the Sword. (<kbd>1</kbd> Fists, <kbd>3</kbd> Staff; the bar at the bottom shows what you hold.)' },
-  { on: 'melee-quick', text: 'Tap <kbd>Left click</kbd> to slash. Keep tapping for a 3-hit combo.' },
-  { on: 'melee-charged', text: 'Hold <kbd>Left click</kbd>, then release, for a heavy attack. Longer hold hits harder.' },
-  { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy. Your attacks also go into the lane you last flicked: the enemy only blocks it if its blue arrow is on that lane.' },
+  { on: 'melee-quick', text: 'Press <kbd>Left click</kbd>, drag slightly left, up or right, and release to slash into that lane. Releasing without a drag cancels.' },
+  { on: 'melee-charged', text: 'Hold <kbd>Left click</kbd> longer before releasing for a heavy attack. You can charge before or after the drag.' },
+  { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy. The enemy only blocks your attack if its blue arrow is on the lane you dragged to.' },
   { on: 'melee-stance', text: 'While guarding, <kbd>Left click</kbd> for a different attack.' },
   { on: 'weapon-staff', text: 'Press <kbd>3</kbd> for the Staff. It casts your current spell at the dot.' },
   { on: 'cast-quick', text: 'Tap <kbd>Left click</kbd> to cast at the dot. Exact when you stand or walk, less accurate the faster you run.' },
@@ -1087,6 +1088,9 @@ async function init(): Promise<void> {
   let stance = false;
   let rmbHeld = false;
   let lmbDownAt = -1;
+  // Melee: holding left click and dragging picks the lane the attack is released into.
+  const dragVec = new THREE.Vector2();
+  let dragLane: GuardDir | null = null;
   let charging = false;
   let chargeFx: FxHandle | null = null;
   let spell: SpellId = 'bolt';
@@ -1534,6 +1538,14 @@ async function init(): Promise<void> {
       updateWheel();
       return;
     }
+    if (lmbDownAt >= 0 && weapon !== 'staff') {
+      // The drag picks a lane instead of turning the view. Back in the middle (or down) is no lane.
+      dragVec.x += dx;
+      dragVec.y += dy;
+      if (dragVec.length() > 70) dragVec.setLength(70);
+      dragLane = dragVec.length() < 22 ? null : Math.abs(dragVec.x) > Math.abs(dragVec.y) * 0.8 ? (dragVec.x < 0 ? 'left' : 'right') : dragVec.y < 0 ? 'top' : null;
+      return;
+    }
     if (!active || invOpen || (locked && !aiming)) return;
     const sens = aiming ? 0.002 : 0.003;
     camYaw -= dx * sens;
@@ -1560,7 +1572,11 @@ async function init(): Promise<void> {
         tut('ability');
       }
     }
-    else if (e.button === 0) lmbDownAt = performance.now();
+    else if (e.button === 0) {
+      lmbDownAt = performance.now();
+      dragVec.set(0, 0);
+      dragLane = null;
+    }
   });
   addEventListener('mouseup', (e) => {
     if (e.button === 2) rmbHeld = false;
@@ -1568,6 +1584,11 @@ async function init(): Promise<void> {
       const held = performance.now() - lmbDownAt;
       lmbDownAt = -1;
       if (wheelOpen || invOpen) return;
+      if (weapon !== 'staff') {
+        // Released in the middle without a drag: the attack is cancelled.
+        if (!dragLane) return;
+        duel.playerLane = dragLane;
+      }
       if (held < HOLD_MS) startAttack(false, 0);
       else startAttack(true, Math.min(1, (held - HOLD_MS) / CHARGE_MS));
     }
@@ -1990,7 +2011,7 @@ async function init(): Promise<void> {
       }
     }
 
-    if (active) duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
+    if (active) duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0, winding: lmbDownAt >= 0 && weapon !== 'staff', lane: dragLane });
     if (physics.isTargetRagdoll() && duel.hp > 0) {
       physics.resetTargetRagdoll(duel.root.position.clone(), duel.root.rotation.y);
     }
