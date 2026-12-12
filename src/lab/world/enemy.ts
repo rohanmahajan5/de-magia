@@ -282,6 +282,8 @@ export class Duelist {
   private stanceAt = -10;
   private guard: GuardDir = 'top';
   private guardAt = -10;
+  /** The player's own guard channel, drawn around the player rather than on the enemy. */
+  private mine!: HTMLDivElement;
   private flick = new THREE.Vector2();
   private stanceNow = false;
   private playerDownT = 0;
@@ -365,6 +367,7 @@ export class Duelist {
       callout: el('div', 'duel-callout'),
       hurt: el('div', 'duel-hurt'),
     };
+    this.mine = el('div', 'duel-mine', '<div class="chev left"></div><div class="chev top"></div><div class="chev right"></div><div class="lbl"></div>');
     this.syncBars();
 
     // Guard direction: flick the mouse left / up / right while RMB is held.
@@ -965,6 +968,9 @@ export class Duelist {
       this.calloutT -= 1 / 60;
       if (this.calloutT <= 0) this.hud.callout.classList.remove('show');
     }
+    this.mine.classList.toggle('show', f.stance && this.playerHp > 0);
+    this.mine.dataset.dir = this.guard;
+    this.mine.querySelector('.lbl')!.textContent = `Guarding ${this.guard}`;
     const g = this.hud.guard;
     const show = !this.down && dist < 9 && this.playerHp > 0;
     const p = this.chest().project(this.o.camera);

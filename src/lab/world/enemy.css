@@ -129,3 +129,13 @@
   box-shadow: 0 0 14px rgba(255, 122, 46, 0.9), inset 0 0 10px rgba(255, 122, 46, 0.6);
   animation: duel-pulse 0.2s ease-in-out infinite alternate;
 }
+
+/* The player's own guard channel: three chevrons around the player, the active one lit. */
+#duel-mine { position: fixed; left: 50%; top: 60%; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+#duel-mine.show { opacity: 1; }
+#duel-mine .chev { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: solid rgba(255, 255, 255, 0.25); border-width: 6px 0 0 6px; border-radius: 3px; }
+#duel-mine .chev.left { left: -120px; top: 0; transform: rotate(-45deg); }
+#duel-mine .chev.top { left: 0; top: -130px; transform: rotate(45deg); }
+#duel-mine .chev.right { left: 120px; top: 0; transform: rotate(135deg); }
+#duel-mine[data-dir='left'] .chev.left, #duel-mine[data-dir='top'] .chev.top, #duel-mine[data-dir='right'] .chev.right { border-color: #7fd0ff; border-width: 9px 0 0 9px; filter: drop-shadow(0 0 8px rgba(110, 200, 255, 1)); }
+#duel-mine .lbl { position: absolute; left: -90px; width: 180px; top: 96px; text-align: center; font: 600 12px system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #bfe6ff; text-shadow: 0 1px 3px #000; }
