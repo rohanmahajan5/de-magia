@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams } from '../vfx/core/types';
+import { SKINS, fitToHand, handFit, loadSkin, retarget, sourcePose, type Skin } from './skins';
+import type { RigPose } from '../characters/retarget';
 import './enemy.css';
 
 /**
@@ -84,6 +86,10 @@ const assets = Promise.all([
   loader.loadAsync('/inhouse/fighter.glb'),
   loader.loadAsync('/characters/polyhaven/antique_katana_01/antique_katana_01.gltf'),
 ]);
+
+// `?enemy=<skin id>` swaps the in-house fighter's mesh for a Poly Pizza skin (retargeted from the fighter's rig).
+const enemySkinDef = SKINS.find((d) => d.id === new URLSearchParams(location.search).get('enemy'));
+const enemySkin: Promise<Skin | undefined> = enemySkinDef ? loadSkin(loader, enemySkinDef) : Promise.resolve(undefined);
 
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -297,14 +303,24 @@ export class Duelist {
   private hud: { guard: HTMLDivElement; chev: Record<GuardDir, HTMLDivElement>; player: HTMLDivElement; fill: HTMLDivElement; lag: HTMLDivElement; num: HTMLSpanElement; callout: HTMLDivElement; hurt: HTMLDivElement };
   private calloutT = 0;
   private handR?: THREE.Object3D;
+  private srcPose?: RigPose;
   private sigil: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private bolts: Bolt[] = [];
   private rangedCd = 2;
   private cast = 0;
 
-  constructor(private o: DuelistOptions, fighter: THREE.Object3D, katana: THREE.Object3D) {
+  constructor(private o: DuelistOptions, fighter: THREE.Object3D, katana: THREE.Object3D, private skin?: Skin) {
     repaint(fighter);
     this.root.add(fighter);
+    const tpose = o.clips.find((c) => c.name === 'A_TPose');
+    if (skin && tpose) {
+      // Both rest poses are captured before the root is rotated.
+      this.srcPose = sourcePose(fighter, tpose);
+      fighter.traverse((n) => {
+        if ((n as THREE.Mesh).isMesh) n.visible = false;
+      });
+      this.root.add(skin.holder);
+    }
     this.root.position.set(o.spawn.x, o.heightAt(o.spawn.x, o.spawn.z), o.spawn.z);
     this.root.rotation.y = this.yaw;
     o.scene.add(this.root);
@@ -328,6 +344,11 @@ export class Duelist {
     sword.add(katana);
     sword.position.set(0, 0.075, 0.028);
     sword.rotation.set(Math.PI / 2, 0, 0);
+    const fit = this.srcPose && skin ? handFit(this.srcPose, skin.pose) : undefined;
+    if (fit && skin?.handR) {
+      hand = skin.handR;
+      fitToHand(sword, fit);
+    }
     hand?.add(sword);
     this.handR = hand;
     this.sigil = new THREE.Mesh(
@@ -679,6 +700,7 @@ export class Duelist {
       const w = [0.4, 0.35, 0.25];
       for (let i = 0; i < this.spine.length; i++) twist(this.spine[i], -this.warp * (w[i] ?? 0.25));
     }
+    if (this.srcPose && this.skin) retarget(this.srcPose, this.skin.pose);
 
     this.updateHud(dist, f);
   }
@@ -1011,8 +1033,8 @@ function twist(bone: THREE.Bone, angle: number): void {
 }
 
 export async function createDuelist(o: DuelistOptions): Promise<Duelist> {
-  const [fighter, katana] = await assets;
-  const d = new Duelist(o, fighter.scene, katana.scene);
+  const [[fighter, katana], skin] = await Promise.all([assets, enemySkin]);
+  const d = new Duelist(o, fighter.scene, katana.scene, skin);
   if (import.meta.env.DEV) (globalThis as { __duel?: Duelist }).__duel = d;
   return d;
 }
