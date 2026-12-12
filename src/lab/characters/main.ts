@@ -277,7 +277,7 @@ function attachWeapon(): void {
 
 async function selectWeapon(id: string): Promise<void> {
   weaponDef = WEAPONS.find((w) => w.id === id);
-  weapon?.removeFromParent();
+  if (weapon) { weapon.removeFromParent(); VRMUtils.deepDispose(weapon); }
   weapon = undefined;
   if (weaponDef) {
     try { weapon = await loadWeapon(weaponDef); } catch (e) { status.textContent = `weapon failed: ${(e as Error).message}`; }
@@ -299,7 +299,12 @@ async function selectCharacter(id: string): Promise<void> {
     return;
   }
   if (my !== token) return;
-  if (current) { scene.remove(current.root); current.mixer.stopAllAction(); }
+  if (current) {
+    weapon?.removeFromParent();
+    scene.remove(current.root);
+    current.mixer.stopAllAction();
+    VRMUtils.deepDispose(current.root);
+  }
   current = next;
   scene.add(next.root);
   ($('props') as HTMLInputElement).checked = false;
