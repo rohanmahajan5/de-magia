@@ -742,8 +742,8 @@ async function init(): Promise<void> {
     if (target.invuln) return; // dodged cleanly!
     ch.kill();
     const pt = ch.pos.clone();
-    if (target.ward) {
-      target.ward = null;
+    if (target.ward && target.state !== 'stagger' && target.state !== 'hit') {
+      target.triggerWard(owner);
       sparks.burst(pt, TRADITIONS[target.tradition].primaryHex, 44, 5.5);
       sfx.parry();
       callout('CHAKRAM WARDED!', '#9fe0ff');

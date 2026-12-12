@@ -701,6 +701,22 @@ export class Fighter {
     return true;
   }
 
+  /** Consume active ward and apply its tradition-specific parry bonus (stamina/haste/solar blast). */
+  triggerWard(attacker: Fighter): boolean {
+    if (!this.ward) return false;
+    const w = this.ward;
+    this.ward = null;
+    this.stamina = Math.min(100, this.stamina + (w.kind === 'bagua_deflect' ? 35 : 18));
+    if (w.kind === 'bagua_deflect') {
+      this.hasteTimer = Math.max(this.hasteTimer, 4.0 * w.mult);
+    } else if (w.kind === 'solar_ward') {
+      const blast = Math.round(12 * w.mult);
+      attacker.hp = Math.max(1, attacker.hp - blast);
+      attacker.vel.addScaledVector(_v.subVectors(attacker.pos, this.pos).setY(0).normalize(), 4.5);
+    }
+    return true;
+  }
+
   private impact(a: Attack): void {
     const f = this.foe;
     if (this.checkClash(a)) return;
@@ -714,17 +730,8 @@ export class Fighter {
 
     // 1. Check defender's Auto-Parry Ward (Kabbalah Magen / Vedic Kavacha / Daoist Bagua)
     if (f.ward && f.state !== 'stagger' && f.state !== 'hit') {
-      const w = f.ward;
-      f.ward = null;
+      f.triggerWard(this);
       this.getParried();
-      f.stamina = Math.min(100, f.stamina + (w.kind === 'bagua_deflect' ? 35 : 18));
-      if (w.kind === 'bagua_deflect') {
-        f.hasteTimer = Math.max(f.hasteTimer, 4.0 * w.mult);
-      } else if (w.kind === 'solar_ward') {
-        const blast = Math.round(12 * w.mult);
-        this.hp = Math.max(1, this.hp - blast);
-        this.vel.addScaledVector(_v.subVectors(this.pos, f.pos).setY(0).normalize(), 4.5);
-      }
       this.emit({ type: 'parry', who: f, target: this, lane: a.lane, point, viaWard: true });
       return;
     }
