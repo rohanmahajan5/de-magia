@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DE MAGIA lab: sourced characters and weapons</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 Inter, system-ui, sans-serif; color: #1c2440; background: #bfe0ff; }
+      #view { position: fixed; inset: 0; }
+      .panel { position: fixed; background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(8px); border: 1px solid rgba(120, 140, 200, 0.45); border-radius: 10px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(60, 80, 160, 0.18); }
+      #controls { top: 12px; left: 12px; width: 300px; max-height: calc(100% - 44px); overflow: auto; }
+      #info { top: 12px; right: 12px; width: 330px; }
+      h1 { font-size: 14px; margin: 0 0 6px; letter-spacing: 0.04em; }
+      label { display: block; margin: 8px 0 2px; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #5a6690; }
+      select, button { width: 100%; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid #aab4d8; background: #fff; color: inherit; }
+      select[size] { padding: 0; }
+      button { cursor: pointer; width: auto; }
+      .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+      .row label { margin: 0; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; color: inherit; display: flex; gap: 4px; align-items: center; }
+      .tag { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 700; color: #fff; }
+      .keep { background: #2f9e62; } .maybe { background: #d59a1c; } .drop { background: #c4504f; } .q { background: #8891ad; }
+      #info dl { margin: 6px 0 0; display: grid; grid-template-columns: 78px 1fr; gap: 3px 8px; }
+      #info dt { color: #5a6690; } #info dd { margin: 0; word-break: break-word; }
+      #status { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 5px 12px; }
+      a { color: #2b55c8; }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="controls" class="panel">
+      <h1>Sourced characters and weapons</h1>
+      <label for="char">Character / creature ([ and ] to step)</label>
+      <select id="char" size="14"></select>
+      <label for="weapon">Weapon in right hand (, and . to step)</label>
+      <select id="weapon"></select>
+      <label for="mode">Animation source</label>
+      <select id="mode">
+        <option value="ual">Mannequin clips, retargeted (UAL)</option>
+        <option value="own">Clips shipped with the model</option>
+        <option value="rest">Rest pose</option>
+      </select>
+      <label for="clip">Clip</label>
+      <select id="clip"></select>
+      <div class="row">
+        <label><input type="checkbox" id="props" /> built-in props</label>
+        <label><input type="checkbox" id="ghost" /> show mannequin</label>
+        <label><input type="checkbox" id="spin" /> turntable</label>
+      </div>
+      <div class="row">
+        <label>speed <input type="range" id="speed" min="0" max="1.5" step="0.05" value="1" /></label>
+        <button id="frame">Frame</button>
+      </div>
+    </div>
+    <div id="info" class="panel"></div>
+    <div id="status" class="panel">loading</div>
+    <script type="module" src="/src/lab/characters/main.ts"></script>
+  </body>
+</html>
