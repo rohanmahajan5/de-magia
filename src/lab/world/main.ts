@@ -16,6 +16,7 @@ import { createSanctuary } from './environment';
 import { WorldPhysics, flatDir } from './physics';
 import { WorldPost, type PostQuality } from './post';
 import type { PostPipeline } from '../vfx/core/post';
+import { SKINS, loadSkin, sourcePose, handFit, retarget, type Skin, type SkinId } from './skins';
 import { WeaponsRig, type CharId, type Weapon, type WeaponPoseInput } from './weapons';
 import { createDuelist } from './enemy';
 import { applyParams, makeOrb } from '../vfx/effects/util';
@@ -774,6 +775,7 @@ async function init(): Promise<void> {
   });
 
   // Load Terrain, Animations (UAL 1 + UAL 2), Vita VRM, and In-house Blender Props in parallel
+  const skinsLoading = Promise.all(SKINS.map((d) => loadSkin(loader, d)));
   const [hf, diffArr, norArr, g1, g2, vitaGltf, gateGltf, swordGltf, staffGltf] = await Promise.all([
     loadHeightfield('/terrain/height/meadow'),
     loadTextureArray(TEX.map((t) => `/terrain/tex/${t}_diff.jpg`), 512, true, 4),
@@ -926,6 +928,16 @@ async function init(): Promise<void> {
   const refClip = allClips.find((c) => c.name === 'A_TPose') ?? allClips[0];
   const retargeter = new Retargeter(body, vitaHolder, refClip);
 
+  // Poly Pizza skins: retargeted from the same UAL source skeleton
+  const srcPose = sourcePose(body, refClip);
+  const skins = new Map<CharId, Skin>();
+  for (const s of await skinsLoading) {
+    s.holder.visible = false;
+    player.add(s.holder);
+    skins.set(s.def.id as CharId, s);
+  }
+  const CHAR_ORDER: CharId[] = ['vita', 'mannequin', ...SKINS.map((s) => s.id)];
+
   const anim = new Animator(body, allClips);
   const vel = new THREE.Vector3();
   let yaw = 0;
@@ -952,11 +964,11 @@ async function init(): Promise<void> {
 
   function applyChar(id: CharId): void {
     currentChar = id;
-    const useVita = id === 'vita';
     body.traverse((n) => {
-      if ((n as THREE.Mesh).isMesh) n.visible = !useVita;
+      if ((n as THREE.Mesh).isMesh) n.visible = id === 'mannequin';
     });
-    vitaHolder.visible = useVita;
+    vitaHolder.visible = id === 'vita';
+    for (const [k, s] of skins) s.holder.visible = k === id;
     document.querySelectorAll<HTMLButtonElement>('#switcher button[data-char]').forEach((b) => {
       b.classList.toggle('active', b.dataset.char === id);
     });
@@ -1001,6 +1013,10 @@ async function init(): Promise<void> {
   }
 
   const weapons = new WeaponsRig({ body, vita, swordScene: swordGltf.scene, staffScene: staffGltf.scene });
+  for (const [id, s] of skins) {
+    const fit = handFit(srcPose, s.pose);
+    if (s.handR && fit) weapons.addSkin(id as SkinId, s.handR, s.handL, fit);
+  }
   // Enemy duelist (enemy.ts): approaches, circles, telegraphs, blocks/dodges; owns the player HP bar
   const duel = await createDuelist({
     scene, camera, clips: allClips, heightAt, player, hpFill,
@@ -1059,7 +1075,8 @@ async function init(): Promise<void> {
 
   // Input & combat state
   const keys = new Set<string>();
-  let camYaw = Math.PI;
+  // `?camyaw=0` starts with the camera in front of the hero (character review shots).
+  let camYaw = Number(new URLSearchParams(location.search).get('camyaw') ?? Math.PI);
   let camPitch = 0.14;
   let locked = false;
   let weapon: Weapon = 'sword';
@@ -1471,7 +1488,7 @@ async function init(): Promise<void> {
       applyMood(order[(order.indexOf(currentMood) + 1) % order.length]);
     }
     if (e.code === 'KeyH') {
-      applyChar(currentChar === 'vita' ? 'mannequin' : 'vita');
+      applyChar(CHAR_ORDER[(CHAR_ORDER.indexOf(currentChar) + (e.shiftKey ? CHAR_ORDER.length - 1 : 1)) % CHAR_ORDER.length]);
     }
     if (e.code === 'KeyP') {
       const order: PostQuality[] = ['off', 'low', 'high'];
@@ -1722,7 +1739,8 @@ async function init(): Promise<void> {
   };
 
   applyMood('teyvat');
-  applyChar('vita');
+  const heroParam = new URLSearchParams(location.search).get('hero') as CharId | null;
+  applyChar(heroParam && CHAR_ORDER.includes(heroParam) ? heroParam : 'vita');
 
   const camPos = new THREE.Vector3(originX, heightAt(originX, originZ) + 2.2, originZ - 5);
   const camLook = new THREE.Vector3(originX, heightAt(originX, originZ) + 1.4, originZ);
@@ -1827,6 +1845,7 @@ async function init(): Promise<void> {
     landDip = THREE.MathUtils.damp(landDip, 0, 14, dt);
     body.position.y = -landDip;
     vitaHolder.position.y = -landDip;
+    for (const s of skins.values()) s.holder.position.y = -landDip;
 
     // Facing + Orientation Warping when aiming or locked on
     const speed = vel.length();
@@ -2095,6 +2114,9 @@ async function init(): Promise<void> {
     // Retarget live pose onto Vita VRM
     if (currentChar === 'vita') {
       retargeter.apply();
+    } else {
+      const skin = skins.get(currentChar);
+      if (skin) retarget(srcPose, skin.pose);
     }
     weapons.postRetarget(poseInput);
 

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { fitToHand, type HandFit, type SkinId } from './skins';
 
 export type Weapon = 'fists' | 'sword' | 'staff';
-export type CharId = 'vita' | 'mannequin';
+export type CharId = 'vita' | 'mannequin' | SkinId;
 export type SpellArm = 'right' | 'left';
 export type QuickThrowStyle = 'snap' | 'sidearm' | 'rising';
 
@@ -118,6 +119,9 @@ export class WeaponsRig {
   private body: THREE.Object3D;
   private bones = new Map<string, THREE.Bone>();
   private rigs: Partial<Record<CharId, CharacterWeapons>> = {};
+  private swordScene!: THREE.Object3D;
+  private staffScene!: THREE.Object3D;
+  private mannequinBasis = new THREE.Quaternion();
 
   // Source skeleton (UAL) upper-body bones; edits here retarget automatically onto Vita VRM.
   private spineMid?: THREE.Bone;
@@ -184,7 +188,9 @@ export class WeaponsRig {
     }
 
     // Mannequin DEF-hand.R basis: weapon +X -> hand +Y, weapon +Y -> hand +Z, weapon +Z -> hand +X.
-    const mannequinBasis = new THREE.Quaternion().setFromRotationMatrix(
+    this.swordScene = opts.swordScene;
+    this.staffScene = opts.staffScene;
+    const mannequinBasis = this.mannequinBasis.setFromRotationMatrix(
       new THREE.Matrix4().makeBasis(
         new THREE.Vector3(0, 1, 0),
         new THREE.Vector3(0, 0, 1),
@@ -202,24 +208,7 @@ export class WeaponsRig {
 
     const handRM = this.handRBone;
     const handLM = this.handLBone;
-    if (handRM) {
-      this.rigs.mannequin = this.attachWeapons(
-        handRM,
-        handLM,
-        opts.swordScene,
-        opts.staffScene,
-        mannequinBasis,
-        {
-          scaleSword: 0.92,
-          scaleStaff: 0.92,
-          // Palm center in DEF-hand.R: -X into palm, +Y along fingers, +Z toward thumb.
-          palmOffsetSword: new THREE.Vector3(-0.024, 0.084, 0.012),
-          palmOffsetStaff: new THREE.Vector3(-0.024, 0.084, 0.008),
-          swordGripY: -0.05,
-          staffGripY: 0.72,
-        },
-      );
-    }
+    if (handRM) this.rigs.mannequin = this.attachMannequinStyle(handRM, handLM);
 
     let handRV: THREE.Object3D | undefined;
     let handLV: THREE.Object3D | undefined;
@@ -245,6 +234,26 @@ export class WeaponsRig {
         },
       );
     }
+  }
+
+  private attachMannequinStyle(handR: THREE.Object3D, handL: THREE.Object3D | undefined): CharacterWeapons {
+    return this.attachWeapons(handR, handL, this.swordScene, this.staffScene, this.mannequinBasis, {
+      scaleSword: 0.92,
+      scaleStaff: 0.92,
+      // Palm center in DEF-hand.R: -X into palm, +Y along fingers, +Z toward thumb.
+      palmOffsetSword: new THREE.Vector3(-0.024, 0.084, 0.012),
+      palmOffsetStaff: new THREE.Vector3(-0.024, 0.084, 0.008),
+      swordGripY: -0.05,
+      staffGripY: 0.72,
+    });
+  }
+
+  /** Mount the mannequin's weapon grips in a retargeted skin's hand. */
+  addSkin(id: SkinId, handR: THREE.Object3D, handL: THREE.Object3D | undefined, fit: HandFit): void {
+    const rig = this.attachMannequinStyle(handR, handL);
+    fitToHand(rig.swordRoot, fit);
+    fitToHand(rig.staffRoot, fit);
+    this.rigs[id] = rig;
   }
 
   private attachWeapons(
