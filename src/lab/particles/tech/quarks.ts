@@ -130,7 +130,7 @@ function build(effect: EffectId, p: Palette, m: number): Built {
     }
     case 'embers': {
       const s = new ParticleSystem({
-        duration: 4, looping: true, worldSpace: true, prewarm: true,
+        duration: 4, looping: true, worldSpace: true, prewarm: m === 1, // prewarm steps synchronously; too slow at high counts
         shape: new ConeEmitter({ radius: 0.9, angle: 0.3 }),
         startLife: new IntervalValue(2.5, 5), startSpeed: new IntervalValue(0.3, 1.1),
         startSize: new IntervalValue(0.035, 0.09), startColor: WHITE, emissionOverTime: new ConstantValue(130 * m),
@@ -146,7 +146,7 @@ function build(effect: EffectId, p: Palette, m: number): Built {
     }
     case 'dust': {
       const s = new ParticleSystem({
-        duration: 5, looping: true, worldSpace: true, prewarm: true,
+        duration: 5, looping: true, worldSpace: true, prewarm: m === 1, // prewarm steps synchronously; too slow at high counts
         shape: new SphereEmitter({ radius: 1.4, thickness: 1 }),
         startLife: new IntervalValue(3, 6), startSpeed: new IntervalValue(0, 0.15),
         startSize: new IntervalValue(0.04, 0.12), startRotation: new IntervalValue(0, Math.PI * 2),
@@ -273,6 +273,10 @@ function create(effect: EffectId, ctx: Ctx): Instance {
         ctx.scene.remove(s.emitter);
         (s.material as THREE.Material).dispose();
         s.dispose();
+      }
+      for (const b of batch.batches) {
+        b.geometry.dispose();
+        (b.material as THREE.Material).dispose();
       }
       ctx.scene.remove(batch);
     },
