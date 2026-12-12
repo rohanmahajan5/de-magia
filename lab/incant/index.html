@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Incantation Lab</title>
+    <link rel="stylesheet" href="/src/lab/incant/incant.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="vignette"></div>
+    <div id="floaters"></div>
+
+    <div id="topbar">
+      <div id="tradition-bar" class="card">
+        <div class="brand-row">
+          <h1>Incantation Lab</h1>
+          <a class="hub-link" href="/lab/">All Labs</a>
+        </div>
+        <div class="trad-btns" id="trad-btns"></div>
+        <div id="trad-desc"></div>
+      </div>
+
+      <div id="center-hud">
+        <div class="dummy-bar-wrap">
+          <div class="dummy-header">
+            <span id="dummy-label">Target Dummy · 600 / 600</span>
+            <span id="time-pill">1.00× TIME</span>
+          </div>
+          <div class="hp-track"><div id="hp-fill"></div></div>
+        </div>
+
+        <div id="readout">
+          <div class="metric">
+            <span class="m-val" id="res-acc">—</span>
+            <span class="m-lbl">Accuracy</span>
+          </div>
+          <div class="metric">
+            <span class="m-val" id="res-time">—</span>
+            <span class="m-lbl">Cast Time</span>
+          </div>
+          <div class="metric">
+            <span class="m-val" id="res-grade">READY</span>
+            <span class="m-lbl">Result</span>
+          </div>
+          <div id="readout-detail">Cast a spell to measure accuracy &amp; speed</div>
+        </div>
+      </div>
+
+      <div id="right-actions">
+        <button id="verdict-btn" class="action-btn">Melee Verdict <kbd>V</kbd></button>
+      </div>
+    </div>
+
+    <aside id="methods-panel" class="card">
+      <h2>Incantation Methods (1–6)</h2>
+      <div id="method-list"></div>
+    </aside>
+
+    <div id="incant-stage">
+      <canvas id="incant-canvas" width="440" height="440"></canvas>
+      <div id="idle-cta">
+        <button id="cast-btn">Begin Incantation [Space / RMB]</button>
+      </div>
+      <div id="active-hint"></div>
+    </div>
+
+    <aside id="verdict-drawer" class="card">
+      <h2>Comparison &amp; Melee Interleave Verdict</h2>
+      <table id="verdict-table">
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th>Runs</th>
+            <th>Avg Acc</th>
+            <th>Avg Time</th>
+            <th>Melee Fit</th>
+          </tr>
+        </thead>
+        <tbody id="verdict-body"></tbody>
+      </table>
+      <p class="verdict-note">
+        <strong>Recommendation for interleaving with melee:</strong><br />
+        <strong>1. Hold &amp; Release</strong> (~0.8–1.0 s) and <strong>2. Directional Flick Chain</strong> (~0.5–0.9 s) are fast and reliable enough to weave between sword exchanges without stealing WASD movement or breaking flow.
+        <strong>Node Constellation</strong> (swept) and <strong>Ring Alignment</strong> work well for mid-range openers; <strong>Glyph Trace</strong> fits high-impact finishers; <strong>Key Rhythm</strong> competes with WASD fingers and locks cast duration.
+      </p>
+    </aside>
+
+    <div id="help">
+      <kbd>Space</kbd> / <b>Right-Click</b> begin cast (0.25× slow-mo) · <kbd>Esc</kbd> cancel<br />
+      <kbd>1</kbd>–<kbd>6</kbd> method · <kbd>Tab</kbd> tradition · <kbd>V</kbd> melee verdict<br />
+      Rhythm keys: <kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>F</kbd> · Mouse only for look/trace/flick/aim
+    </div>
+
+    <div id="status">Loading…</div>
+    <script type="module" src="/src/lab/incant/main.ts"></script>
+  </body>
+</html>
