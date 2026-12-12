@@ -209,6 +209,7 @@ export class Fighter {
 
   private bufferedDir: Dir | null = null;
   private bufferedHeld = false;
+  private bufferedHoldMs: number | null = null;
   private pressWallMs: number | null = null;
   private chainCount = 0;
   private lastAttackEnd = -10;
@@ -373,6 +374,7 @@ export class Fighter {
     this.vel.set(0, 0, 0);
     this.bufferedDir = null;
     this.bufferedHeld = false;
+    this.bufferedHoldMs = null;
     this.blocksInRow = 0;
     this.imbueHeld = false;
     this.imbueHoldMs = 0;
@@ -414,6 +416,7 @@ export class Fighter {
     if (this.state === 'attack' && this.attack && this.attack.phase !== 'windup') {
       this.bufferedDir = dir;
       this.bufferedHeld = false;
+      this.bufferedHoldMs = holdMs;
       return true;
     }
     if (this.state !== 'idle') return false;
@@ -436,6 +439,7 @@ export class Fighter {
     if (this.state === 'attack' && this.attack && this.attack.phase !== 'windup') {
       this.bufferedDir = dir;
       this.bufferedHeld = true;
+      this.bufferedHoldMs = null;
       return;
     }
     if (this.state !== 'idle') return;
@@ -600,6 +604,7 @@ export class Fighter {
     this.attack = null;
     this.block = null;
     this.bufferedDir = null;
+    this.bufferedHoldMs = null;
     this.spend(30);
     this.setState('stagger', this.T.parryStagger, 'Idle_Shield_Break');
   }
@@ -683,7 +688,9 @@ export class Fighter {
       this.attack = null;
       f.attack = null;
       this.bufferedDir = null;
+      this.bufferedHoldMs = null;
       f.bufferedDir = null;
+      f.bufferedHoldMs = null;
       this.mana = Math.min(100, this.mana + 12);
       f.mana = Math.min(100, f.mana + 12);
       this.setState('clash', this.T.clashRecoverMs);
@@ -784,6 +791,7 @@ export class Fighter {
       const dashVec = to.clone().multiplyScalar(0.9).add(flank).normalize();
       this.attack = null;
       this.bufferedDir = null;
+      this.bufferedHoldMs = null;
       this.dodge(dashVec, true);
     }
   }
@@ -793,6 +801,7 @@ export class Fighter {
     this.attack = null;
     this.block = null;
     this.bufferedDir = null;
+    this.bufferedHoldMs = null;
     this.blocksInRow = 0;
     this.flash = 1;
     this.vel.addScaledVector(_v.subVectors(this.pos, from.pos).setY(0).normalize(), heavy ? 4.2 : 2.1);
@@ -894,8 +903,11 @@ export class Fighter {
         if (this.bufferedDir) {
           const d = this.bufferedDir;
           const h = this.bufferedHeld;
+          const holdMs = this.bufferedHoldMs;
           this.bufferedDir = null;
-          this.beginAttack(d, h);
+          this.bufferedHoldMs = null;
+          if (holdMs !== null) this.throwChargedAttack(d, holdMs);
+          else this.beginAttack(d, h);
         }
         break;
       }
@@ -1057,7 +1069,10 @@ export class Fighter {
     this.attack = null;
     this.aiRelease = Infinity;
     const canChain = this.bufferedDir !== null && a.chain + 1 < this.T.chainMax && !a.heavy;
-    if (!canChain) this.bufferedDir = null;
+    if (!canChain) {
+      this.bufferedDir = null;
+      this.bufferedHoldMs = null;
+    }
     this.setState('idle', 0);
   }
 
