@@ -153,6 +153,11 @@ export class LaneFighter {
     const a = this.attack;
     if (this.state !== 'attack' || !a || a.phase === 'recover') return Infinity;
     if (a.phase === 'strike') return Math.max(0, this.T.strikeMs - a.phaseT);
+    if (a.heavy && a.held) {
+      if (!a.byAi) return Infinity;
+      const releaseAt = Math.max(this.strikeStart(a), this.aiRelease);
+      return Math.max(0, releaseAt - a.t) + this.T.strikeMs;
+    }
     return Math.max(0, this.strikeStart(a) - a.t) + this.T.strikeMs;
   }
 
