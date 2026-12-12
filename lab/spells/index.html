@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Spell Trees</title>
+    <link rel="stylesheet" href="/src/lab/spells/spells.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="dot"></div>
+    <div id="charge"><div id="charge-fill"></div></div>
+    <div id="floaters"></div>
+
+    <aside id="trees">
+      <header>
+        <a href="/lab/">All labs</a>
+        <h1>Spell trees</h1>
+        <div id="insight"></div>
+      </header>
+      <div id="cols"></div>
+      <footer>
+        <button id="unlock-all">Unlock all</button>
+        <button id="reset">Reset</button>
+        <label>Look <select id="style"><option>radiant</option><option>glintstone</option><option>ink</option></select></label>
+        <label>Sky <select id="stage"><option>day</option><option>dusk</option><option>moonlit</option></select></label>
+      </footer>
+    </aside>
+
+    <aside id="detail"></aside>
+
+    <div id="hud">
+      <div id="pool"><div id="pool-fill"></div><span id="pool-text"></span></div>
+      <div id="log"></div>
+      <div id="keys">Tap LMB quick · hold LMB charge · hold RMB aim · E next ability · Tab next tree · I trees / E-cycle loadout · 1-5 tier · H hide panels</div>
+    </div>
+    <div id="status">Loading…</div>
+    <script type="module" src="/src/lab/spells/main.ts"></script>
+  </body>
+</html>
