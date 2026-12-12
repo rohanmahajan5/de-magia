@@ -277,9 +277,20 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     return v.lengthSq() > 1 ? v.normalize() : v;
   }
 
+  let active = false;
+  let lastMouseX: number | null = null;
+  let lastMouseY: number | null = null;
+
+  function tryPointerLock(): void {
+    try {
+      Promise.resolve(renderer.domElement.requestPointerLock?.()).catch(() => {});
+    } catch {
+      // Preview iframes may disallow pointer lock; mouse fallback handles look and clicks.
+    }
+  }
+
   addEventListener('keydown', (e) => {
-    const playing = document.pointerLockElement === renderer.domElement;
-    if (playing && ['Space', 'Tab', 'KeyS', 'KeyD', 'KeyA'].includes(e.code)) e.preventDefault();
+    if (active && ['Space', 'Tab', 'KeyS', 'KeyD', 'KeyA'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
@@ -294,7 +305,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       if (document.fullscreenElement) void document.exitFullscreen();
       else
         void document.documentElement.requestFullscreen().then(() => {
-          void renderer.domElement.requestPointerLock();
+          tryPointerLock();
         });
     }
   });
@@ -302,24 +313,47 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     keys.delete(e.code);
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && performance.now() - shiftDownAt < TAP_MS) startDash();
   });
-  addEventListener('blur', () => keys.clear());
-  addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement !== renderer.domElement || locked) return;
-    camYaw -= e.movementX * 0.0025;
-    camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * 0.002, -0.5, 1.2);
+  addEventListener('blur', () => {
+    keys.clear();
+    lastMouseX = lastMouseY = null;
   });
-  renderer.domElement.addEventListener('mousedown', (e) => {
-    if (document.pointerLockElement !== renderer.domElement) {
-      void renderer.domElement.requestPointerLock();
+  document.documentElement.addEventListener('mouseleave', () => {
+    lastMouseX = lastMouseY = null;
+  });
+  addEventListener('mousemove', (e) => {
+    if (!active || locked) {
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
       return;
     }
+    let dx = 0;
+    let dy = 0;
+    if (document.pointerLockElement === renderer.domElement) {
+      dx = e.movementX;
+      dy = e.movementY;
+    } else if (lastMouseX !== null && lastMouseY !== null) {
+      dx = e.clientX - lastMouseX;
+      dy = e.clientY - lastMouseY;
+    }
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    camYaw -= dx * 0.003;
+    camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0025, -0.5, 1.2);
+  });
+  renderer.domElement.addEventListener('mousedown', (e) => {
+    if (!active) {
+      active = true;
+      startEl.classList.add('hidden');
+    }
+    if (document.pointerLockElement !== renderer.domElement) tryPointerLock();
     if (e.button === 0) startAttack(false);
     if (e.button === 2) startAttack(true);
   });
   addEventListener('contextmenu', (e) => e.preventDefault());
   document.getElementById('go')!.onclick = () => {
+    active = true;
     startEl.classList.add('hidden');
-    void renderer.domElement.requestPointerLock();
+    tryPointerLock();
   };
 
   const camPos = new THREE.Vector3(0, 2, -5);
