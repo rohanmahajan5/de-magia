@@ -34,7 +34,7 @@ export const SOURCED: Kit[] = [
   { id: 'polyhaven_props', label: 'Poly Haven scanned props', file: 'sourced/polyhaven_props.glb', source: 'https://polyhaven.com/models', licence: 'CC0-1.0', verdict: 'maybe',
     why: 'Diya lantern, Chinese chandelier, brass pots and candleholders fit the traditions directly. Photoreal scans clash with painterly surfaces unless re-textured.' },
   { id: 'polyhaven_fort', label: 'Poly Haven Modular Fort 01', file: 'sourced/polyhaven_fort.glb', source: 'https://polyhaven.com/a/modular_fort_01', licence: 'CC0-1.0', verdict: 'maybe',
-    why: 'Real modular Indian fort pieces (cusped arches, jali, chhatri) and the closest sourced match for the Vedic set, but photogrammetry-grey and heavy.' },
+    why: 'Scanned modular fort walls, bastions, a round tower and arches. Closest sourced match for the Vedic set, but photogrammetry-grey and heavy.' },
 ];
 
 export const INHOUSE_GROUPS: [string, string][] = [
@@ -111,14 +111,14 @@ export const SETS: SetDef[] = [
   {
     id: 'set_kab',
     label: 'Sefirot sanctuary (Kabbalistic)',
-    note: 'Rotunda over the Tree of Life seal, Jachin/Boaz gate, colonnade and ruined back wall. Answers Leyndell / Erdtree Sanctuary / Carian Study Hall.',
+    note: 'Rotunda behind the Tree of Life seal, Jachin/Boaz gate, colonnade and ruined back wall. Answers Leyndell / Erdtree Sanctuary / Carian Study Hall.',
     floor: [-3, 3, -3, 4],
     parts: [
-      ['kab_medallion', 0, 0], ['kab_rotunda', 0, 0], ['kab_statue', 0, 0],
-      ['kab_pillars', 0, 9], ['shared_stairs', 0, 19.2, 0, -1.2],
+      ['kab_medallion', 0, 10.5], ['kab_rotunda', 0, 0], ['kab_statue', 0, 0],
+      ['kab_pillars', 0, 16], ['shared_stairs', 0, 19.2, 0, -1.2],
       ['kab_tree_of_life', 0, -8], ['kab_altar', 0, 5.6],
       ['kab_menorah', -2.2, 5.8], ['kab_menorah', 2.2, 5.8],
-      ['kab_stele', -6.5, 6, 1], ['kab_stele', 6.5, 6, -1],
+      ['kab_stele', -6.5, 10.5, 1], ['kab_stele', 6.5, 10.5, -1],
       ['kab_armillary', -8, -6], ['kab_pedestal', 8, -6],
       ...[-12, -8, 8, 12].map((x) => ['shared_wall_arch', x, -13.6] as Placement),
       ['shared_wall_arch', -4, -13.6], ['shared_wall_ruin', 4, -13.6], ['shared_wall_4x4', 0, -13.6],

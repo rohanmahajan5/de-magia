@@ -160,7 +160,8 @@ function frame() {
   const s = b.getBoundingSphere(new THREE.Sphere());
   radius = Math.max(s.radius, 0.3);
   const size = b.getSize(new THREE.Vector3());
-  const d = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * (size.y > 0.5 * Math.max(size.x, size.z) ? 1 : 0.72);
+  const half = Math.min(THREE.MathUtils.degToRad(camera.fov / 2), Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect));
+  const d = radius / Math.sin(half) * (size.y > 0.5 * Math.max(size.x, size.z) ? 1 : 0.72);
   controls.target.copy(s.center);
   camera.position.copy(s.center).add(new THREE.Vector3(0.6, 0.3, 0.9).normalize().multiplyScalar(d));
   camera.near = Math.max(0.02, radius / 200);
@@ -181,6 +182,7 @@ function select(id: string, push = true) {
   current = item;
   stage.clear();
   stage.add(item.build());
+  grid.position.y = /^set_(kab|ved|dao)$/.test(item.id) ? 1.22 : 0.01;
   frame();
   document.querySelectorAll('#list button').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.id === item.id));
   const size = new THREE.Box3().setFromObject(stage).getSize(new THREE.Vector3());
@@ -292,7 +294,10 @@ async function main() {
     const root = prep(sourced[i].scene);
     const d = fold(list, k.label);
     button(d, add({ id: k.id, label: 'Contact sheet', kit: k, verdict: k.verdict, why: k.why, build: () => isolated(root) }), true);
-    if (root.children.length > 1) for (const o of root.children) {
+    // Some sources (Poly Haven fort) nest all pieces under a single wrapper node.
+    let nodes = root.children;
+    while (nodes.length === 1 && nodes[0].children.length > 1) nodes = nodes[0].children;
+    if (nodes.length > 1) for (const o of nodes) {
       const n = clean(o.name);
       button(d, add({ id: `${k.id}/${n}`, label: n, kit: k, verdict: k.verdict, why: k.why, build: () => isolated(o) }), true);
     }
