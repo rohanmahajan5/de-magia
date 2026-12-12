@@ -48,7 +48,7 @@ export function createCloudCards() {
         uniform vec3 uLightDir; uniform float uCover;
         varying vec2 vUv; varying vec3 vL; varying float vDist; varying float vRnd; varying vec3 vRd;
         void main(){
-          vec3 c = aInst.xyz + vec3(cameraPosition.x, 0., cameraPosition.z) * .9;   // far layer: near-infinite parallax
+          vec3 c = aInst.xyz + modelMatrix[3].xyz + vec3(cameraPosition.x, 0., cameraPosition.z) * .9;   // far layer: near-infinite parallax
           vec3 toCam = normalize(vec3(cameraPosition.x - c.x, 0., cameraPosition.z - c.z));
           vec3 right = cross(vec3(0., 1., 0.), toCam);
           vec3 wp = c + right * position.x * aInst.w * aInst2.x + vec3(0., 1., 0.) * position.y * aInst.w;
