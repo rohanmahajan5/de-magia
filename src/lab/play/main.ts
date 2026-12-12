@@ -22,6 +22,7 @@ type Weapon = 'fists' | 'sword';
 const view = document.getElementById('view')!;
 const statusEl = document.getElementById('status')!;
 const reticle = document.getElementById('reticle')!;
+const aimReticle = document.getElementById('aim-reticle')!;
 const hpFill = document.getElementById('target-hp-fill')!;
 const startEl = document.getElementById('start')!;
 
@@ -70,11 +71,13 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 const blockMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.9 });
+const blocks: THREE.Mesh[] = [];
 for (const [x, z, w, h] of [[-8, 4, 2, 3], [9, 7, 3, 1.2], [5, -9, 1.5, 4], [-10, -8, 4, 2], [0, 16, 6, 1]] as const) {
   const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), blockMat);
   b.position.set(x, h / 2, z);
   b.castShadow = b.receiveShadow = true;
   scene.add(b);
+  blocks.push(b);
 }
 
 class Animator {
@@ -151,7 +154,98 @@ const boltGeo = new THREE.SphereGeometry(0.16, 16, 12);
 const boltMat = new THREE.MeshBasicMaterial({ color: 0x8fd0ff });
 
 const tmp = new THREE.Vector3();
+const raycaster = new THREE.Raycaster();
+const screenCenter = new THREE.Vector2(0, 0);
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+// Rotate a bone in world space by a world-space quaternion delta.
+function applyWorldDelta(bone: THREE.Bone, worldDelta: THREE.Quaternion): void {
+  const parentQuat = new THREE.Quaternion();
+  bone.parent!.getWorldQuaternion(parentQuat);
+  const boneWorld = new THREE.Quaternion();
+  bone.getWorldQuaternion(boneWorld);
+  boneWorld.premultiply(worldDelta);
+  bone.quaternion.copy(parentQuat.invert().multiply(boneWorld));
+  bone.updateMatrixWorld(true);
+}
+
+// Analytical 2-bone leg IK that preserves the animated knee bend plane.
+function solveTwoBoneIK(thigh: THREE.Bone, shin: THREE.Bone, foot: THREE.Bone, target: THREE.Vector3): void {
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  thigh.getWorldPosition(a);
+  shin.getWorldPosition(b);
+  foot.getWorldPosition(c);
+
+  const ab = b.clone().sub(a);
+  const bc = c.clone().sub(b);
+  const len1 = ab.length();
+  const len2 = bc.length();
+  if (len1 < 1e-4 || len2 < 1e-4) return;
+
+  const axis = ab.clone().cross(bc);
+  if (axis.lengthSq() < 1e-6) return;
+  axis.normalize();
+
+  const dist = THREE.MathUtils.clamp(a.distanceTo(target), Math.abs(len1 - len2) + 0.02, len1 + len2 - 0.01);
+  const cosInner = THREE.MathUtils.clamp((len1 * len1 + len2 * len2 - dist * dist) / (2 * len1 * len2), -1, 1);
+  const desBend = Math.PI - Math.acos(cosInner);
+  const curBend = ab.angleTo(bc);
+  const bendDelta = desBend - curBend;
+  if (Math.abs(bendDelta) > 1e-4) {
+    applyWorldDelta(shin, new THREE.Quaternion().setFromAxisAngle(axis, bendDelta));
+  }
+
+  foot.getWorldPosition(c);
+  const curDir = c.sub(a).normalize();
+  const wantDir = target.clone().sub(a).normalize();
+  const align = new THREE.Quaternion().setFromUnitVectors(curDir, wantDir);
+  applyWorldDelta(thigh, align);
+}
+
+interface FootLock {
+  thigh: THREE.Bone;
+  shin: THREE.Bone;
+  foot: THREE.Bone;
+  groundY: number;
+  locked: boolean;
+  weight: number;
+  lockPos: THREE.Vector3;
+}
+
+// Sample a locomotion clip to measure its stance-foot backward speed (m/s).
+function measureClipSpeed(root: THREE.Object3D, clip: THREE.AnimationClip, footL: THREE.Bone, footR: THREE.Bone): number {
+  const mixer = new THREE.AnimationMixer(root);
+  const action = mixer.clipAction(clip);
+  action.play();
+  const N = 32;
+  const dt = clip.duration / N;
+  const samplesL: THREE.Vector3[] = [];
+  const samplesR: THREE.Vector3[] = [];
+  for (let i = 0; i <= N; i++) {
+    mixer.setTime((i % N) * dt);
+    root.updateMatrixWorld(true);
+    samplesL.push(footL.getWorldPosition(new THREE.Vector3()));
+    samplesR.push(footR.getWorldPosition(new THREE.Vector3()));
+  }
+  action.stop();
+  mixer.uncacheRoot(root);
+
+  const speeds: number[] = [];
+  for (const s of [samplesL, samplesR]) {
+    const minY = Math.min(...s.map((p) => p.y));
+    for (let i = 1; i < s.length; i++) {
+      if (s[i].y <= minY + 0.05 && s[i - 1].y <= minY + 0.05) {
+        const backSpeed = (s[i - 1].z - s[i].z) / dt;
+        if (backSpeed > 0.2 && backSpeed < 15) speeds.push(backSpeed);
+      }
+    }
+  }
+  if (!speeds.length) return 0;
+  speeds.sort((x, y) => x - y);
+  return speeds[Math.floor(speeds.length / 2)];
+}
 
 new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => {
   const prep = (o: THREE.Object3D) =>
@@ -195,10 +289,46 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   sword.add(blade, guard, grip);
   sword.traverse((n) => ((n as THREE.Mesh).castShadow = true));
   let hand: THREE.Object3D | undefined;
+  const bones = new Map<string, THREE.Bone>();
   body.traverse((n) => {
+    if ((n as THREE.Bone).isBone) bones.set(n.name, n as THREE.Bone);
     if (/hand\.?R$/i.test(n.name)) hand = n;
   });
   hand?.add(sword);
+
+  // Measure actual stance-foot travel speed per locomotion clip so movement matches the feet.
+  const clipByName = new Map(gltf.animations.map((c) => [c.name, c]));
+  const footL = bones.get('DEF-foot.L');
+  const footR = bones.get('DEF-foot.R');
+  const clipSpeed = {
+    crouch: SPEED.crouch,
+    walk: SPEED.walk,
+    jog: SPEED.jog,
+    sprint: SPEED.sprint,
+  };
+  if (footL && footR) {
+    const mCrouch = clipByName.get('Crouch_Fwd_Loop') ? measureClipSpeed(body, clipByName.get('Crouch_Fwd_Loop')!, footL, footR) : 0;
+    const mWalk = clipByName.get('Walk_Loop') ? measureClipSpeed(body, clipByName.get('Walk_Loop')!, footL, footR) : 0;
+    const mJog = clipByName.get('Jog_Fwd_Loop') ? measureClipSpeed(body, clipByName.get('Jog_Fwd_Loop')!, footL, footR) : 0;
+    const mSprint = clipByName.get('Sprint_Loop') ? measureClipSpeed(body, clipByName.get('Sprint_Loop')!, footL, footR) : 0;
+    if (mCrouch > 0.3) clipSpeed.crouch = mCrouch;
+    if (mWalk > 0.3) clipSpeed.walk = mWalk;
+    if (mJog > 0.5) clipSpeed.jog = mJog;
+    if (mSprint > 1.0) clipSpeed.sprint = mSprint;
+  }
+
+  // Foot-locking IK chains (Daniel Holden's contact-lock approach).
+  const footLocks: FootLock[] = [];
+  body.updateMatrixWorld(true);
+  for (const side of ['L', 'R'] as const) {
+    const thigh = bones.get(`DEF-thigh.${side}`);
+    const shin = bones.get(`DEF-shin.${side}`);
+    const foot = bones.get(`DEF-foot.${side}`);
+    if (thigh && shin && foot) {
+      const p = foot.getWorldPosition(new THREE.Vector3());
+      footLocks.push({ thigh, shin, foot, groundY: Math.max(0.05, p.y), locked: false, weight: 0, lockPos: p.clone() });
+    }
+  }
 
   // Target dummy
   const dummyBody = cloneSkinned(gltf.scene);
@@ -216,6 +346,12 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   });
   const dummy = new THREE.Group();
   dummy.add(dummyBody);
+  const dummyHit = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 0.45, 1.8, 12),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  dummyHit.position.y = 0.9;
+  dummy.add(dummyHit);
   dummy.position.set(0, 0, 7);
   dummy.rotation.y = Math.PI;
   scene.add(dummy);
@@ -278,14 +414,28 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   }
 
   let active = false;
+  let aiming = false;
+  let firedWhileAiming = false;
+  let aimBlend = 0;
+  let landDip = 0;
+  let pointerLockBlocked = false;
   let lastMouseX: number | null = null;
   let lastMouseY: number | null = null;
 
+  document.addEventListener('pointerlockerror', () => {
+    pointerLockBlocked = true;
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === renderer.domElement) pointerLockBlocked = false;
+  });
+
   function tryPointerLock(): void {
     try {
-      Promise.resolve(renderer.domElement.requestPointerLock?.()).catch(() => {});
+      Promise.resolve(renderer.domElement.requestPointerLock?.()).catch(() => {
+        pointerLockBlocked = true;
+      });
     } catch {
-      // Preview iframes may disallow pointer lock; mouse fallback handles look and clicks.
+      pointerLockBlocked = true;
     }
   }
 
@@ -315,13 +465,14 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   });
   addEventListener('blur', () => {
     keys.clear();
+    aiming = false;
     lastMouseX = lastMouseY = null;
   });
   document.documentElement.addEventListener('mouseleave', () => {
     lastMouseX = lastMouseY = null;
   });
   addEventListener('mousemove', (e) => {
-    if (!active || locked) {
+    if (!active || (locked && !aiming)) {
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
       return;
@@ -337,8 +488,9 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     }
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
-    camYaw -= dx * 0.003;
-    camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0025, -0.5, 1.2);
+    const sens = aiming ? 0.002 : 0.003;
+    camYaw -= dx * sens;
+    camPitch = THREE.MathUtils.clamp(camPitch + dy * (sens * 0.85), -0.55, 1.15);
   });
   renderer.domElement.addEventListener('mousedown', (e) => {
     if (!active) {
@@ -346,8 +498,21 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       startEl.classList.add('hidden');
     }
     if (document.pointerLockElement !== renderer.domElement) tryPointerLock();
-    if (e.button === 0) startAttack(false);
-    if (e.button === 2) startAttack(true);
+    if (e.button === 2) {
+      aiming = true;
+      firedWhileAiming = false;
+    } else if (e.button === 0) {
+      if (aiming) {
+        firedWhileAiming = true;
+        startAttack(true);
+      } else startAttack(false);
+    }
+  });
+  addEventListener('mouseup', (e) => {
+    if (e.button === 2 && aiming) {
+      if (!firedWhileAiming) startAttack(true);
+      aiming = false;
+    }
   });
   addEventListener('contextmenu', (e) => e.preventDefault());
   document.getElementById('go')!.onclick = () => {
@@ -361,9 +526,22 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   camera.position.copy(camPos);
   const clock = new THREE.Clock();
 
+  const aimTargets: THREE.Object3D[] = [dummyHit, ground, ...blocks];
+
+  function computeAimPoint(): THREE.Vector3 {
+    camera.updateMatrixWorld(true);
+    raycaster.setFromCamera(screenCenter, camera);
+    const hits = raycaster.intersectObjects(aimTargets, false);
+    for (const h of hits) {
+      if (h.object === dummyHit && dummyDown > 0) continue;
+      if (h.distance > 1.5) return h.point.clone();
+    }
+    return raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 60);
+  }
+
   function step(dt: number): void {
     const crouch = keys.has('KeyC') && grounded;
-    sprintHeld = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && performance.now() - shiftDownAt >= TAP_MS && !crouch;
+    sprintHeld = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && performance.now() - shiftDownAt >= TAP_MS && !crouch && !aiming;
     const dir = inputDir();
     const moving = dir.lengthSq() > 0.01;
     const toDummy = tmp.subVectors(dummy.position, player.position).setY(0);
@@ -379,7 +557,17 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       vel.copy(dashDir).multiplyScalar(DASH_SPEED * k);
       if (dashT <= 0) anim.endOneShot(0.15);
     } else {
-      const top = attacking ? 0 : crouch ? SPEED.crouch : sprintHeld ? SPEED.sprint : locked ? SPEED.jog * 0.8 : SPEED.jog;
+      const top = attacking
+        ? 0
+        : crouch
+          ? clipSpeed.crouch
+          : aiming
+            ? clipSpeed.walk
+            : sprintHeld
+              ? clipSpeed.sprint
+              : locked
+                ? clipSpeed.jog * 0.8
+                : clipSpeed.jog;
       const want = dir.clone().multiplyScalar(top);
       const reversing = moving && vel.lengthSq() > 1 && want.dot(vel) < 0;
       let rate = !moving || attacking ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
@@ -399,22 +587,31 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       player.position.z = dummy.position.z + (sepZ / sep) * 0.8;
     }
 
-    // Vertical
+    // Vertical: moving landings keep running with a hip-compression dip so feet never skate.
     if (!grounded) {
       vy -= GRAVITY * dt;
       player.position.y += vy * dt;
       if (player.position.y <= 0) {
+        const impact = Math.abs(vy);
         player.position.y = 0;
         vy = 0;
         grounded = true;
-        anim.playOnce('Jump_Land', 2.2, 0.08);
+        if (vel.length() < 1.0) {
+          vel.multiplyScalar(0.25);
+          anim.playOnce('Jump_Land', 2.2, 0.08);
+        } else {
+          landDip = Math.min(0.18, impact * 0.018);
+        }
       }
     }
+    landDip = THREE.MathUtils.damp(landDip, 0, 14, dt);
+    body.position.y = -landDip;
 
-    // Facing: toward the target when locked on (unless sprinting or dashing), otherwise along travel.
+    // Facing: camera forward when aiming, target when locked on, otherwise along travel.
     const speed = vel.length();
     let wantYaw = yaw;
     if (dashT > 0) wantYaw = Math.atan2(dashDir.x, dashDir.z);
+    else if (aiming) wantYaw = camYaw + Math.PI;
     else if (locked && (attacking || !sprintHeld)) wantYaw = targetYaw;
     else if (attacking) wantYaw = yaw;
     else if (speed > 0.3) wantYaw = Math.atan2(vel.x, vel.z);
@@ -422,15 +619,22 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     yaw += THREE.MathUtils.clamp(d, -TURN_RATE * dt, TURN_RATE * dt);
     player.rotation.y = yaw;
     // Lean into turns and acceleration a little.
-    body.rotation.z = THREE.MathUtils.damp(body.rotation.z, grounded ? THREE.MathUtils.clamp(-d * 0.35, -0.25, 0.25) * Math.min(1, speed / 4) : 0, 8, dt);
+    body.rotation.z = THREE.MathUtils.damp(
+      body.rotation.z,
+      grounded && !aiming ? THREE.MathUtils.clamp(-d * 0.35, -0.25, 0.25) * Math.min(1, speed / 4) : 0,
+      8,
+      dt
+    );
 
-    // Locomotion animation follows actual speed so feet match momentum.
+    // Locomotion animation scaled against each clip's measured stance-foot speed.
+    const walkCut = (clipSpeed.walk + clipSpeed.jog) * 0.5;
+    const jogCut = (clipSpeed.jog + clipSpeed.sprint) * 0.5;
     if (!grounded) anim.setLoco('Jump_Loop', 1, 0.12);
-    else if (crouch) anim.setLoco(speed > 0.3 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.3 ? speed / SPEED.crouch : 1);
-    else if (speed < 0.25) anim.setLoco(weapon === 'sword' ? 'Sword_Idle' : 'Idle_Loop');
-    else if (speed < 2.6) anim.setLoco('Walk_Loop', THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.6));
-    else if (speed < 5.4) anim.setLoco('Jog_Fwd_Loop', THREE.MathUtils.clamp(speed / SPEED.jog, 0.7, 1.25));
-    else anim.setLoco('Sprint_Loop', THREE.MathUtils.clamp(speed / SPEED.sprint, 0.8, 1.2));
+    else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
+    else if (speed < 0.25) anim.setLoco(aiming ? 'Spell_Simple_Idle_Loop' : weapon === 'sword' ? 'Sword_Idle' : 'Idle_Loop');
+    else if (speed < walkCut) anim.setLoco('Walk_Loop', THREE.MathUtils.clamp(speed / clipSpeed.walk, 0.55, 1.4));
+    else if (speed < jogCut) anim.setLoco('Jog_Fwd_Loop', THREE.MathUtils.clamp(speed / clipSpeed.jog, 0.7, 1.3));
+    else anim.setLoco('Sprint_Loop', THREE.MathUtils.clamp(speed / clipSpeed.sprint, 0.75, 1.25));
 
     // Attack resolution
     sword.visible = weapon === 'sword';
@@ -440,12 +644,14 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
         attackResolved = true;
         if (attackIsSpell) {
           const m = new THREE.Mesh(boltGeo, boltMat);
-          const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-          m.position.copy(player.position).addScaledVector(fwd, 0.7).setY(1.35);
+          const spawn = hand ? hand.getWorldPosition(new THREE.Vector3()) : player.position.clone().setY(player.position.y + 1.35);
+          const aimPoint = computeAimPoint();
+          const shotDir = aimPoint.sub(spawn).normalize();
+          m.position.copy(spawn);
           const light = new THREE.PointLight(0x8fd0ff, 6, 6);
           m.add(light);
           scene.add(m);
-          bolts.push({ mesh: m, vel: fwd.multiplyScalar(26), life: 2 });
+          bolts.push({ mesh: m, vel: shotDir.multiplyScalar(30), life: 2.2 });
         } else if (dist < MELEE_REACH && Math.abs(angleDelta(yaw, targetYaw)) < 0.9) hitDummy(attackDamage);
       }
     }
@@ -453,9 +659,15 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       const b = bolts[i];
       b.mesh.position.addScaledVector(b.vel, dt);
       b.life -= dt;
-      const hit = dummyDown <= 0 && Math.hypot(b.mesh.position.x - dummy.position.x, b.mesh.position.z - dummy.position.z) < 0.6;
-      if (hit) hitDummy(18);
-      if (hit || b.life <= 0) {
+      const p = b.mesh.position;
+      const hitDummyNow =
+        dummyDown <= 0 &&
+        p.y >= 0 &&
+        p.y <= 1.85 &&
+        Math.hypot(p.x - dummy.position.x, p.z - dummy.position.z) < 0.55;
+      const hitGround = p.y <= 0.12;
+      if (hitDummyNow) hitDummy(18);
+      if (hitDummyNow || hitGround || b.life <= 0) {
         scene.remove(b.mesh);
         bolts.splice(i, 1);
       }
@@ -471,44 +683,78 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       }
     }
 
-    // Camera: free orbit, or behind the player looking past them at the target when locked on.
-    if (locked) {
+    // Camera: free orbit, lock-on framing, or over-the-shoulder spell aiming.
+    aimBlend = THREE.MathUtils.damp(aimBlend, aiming ? 1 : 0, 12, dt);
+    if (locked && !aiming) {
       camYaw += angleDelta(camYaw, targetYaw + Math.PI) * Math.min(1, 6 * dt);
       camPitch = THREE.MathUtils.damp(camPitch, 0.28, 5, dt);
     }
-    const camDist = locked ? 4.6 : 4.2;
-    const pivot = tmp.copy(player.position).setY(player.position.y + 1.45);
+    const baseDist = locked ? 4.6 : 4.2;
+    const camDist = THREE.MathUtils.lerp(baseDist, 2.15, aimBlend);
+    const rightX = Math.cos(camYaw);
+    const rightZ = -Math.sin(camYaw);
+    const shoulderOffset = 0.62 * aimBlend;
+    const pivot = tmp.set(
+      player.position.x + rightX * shoulderOffset,
+      player.position.y + THREE.MathUtils.lerp(1.45, 1.56, aimBlend),
+      player.position.z + rightZ * shoulderOffset
+    );
     const want = new THREE.Vector3(
       pivot.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
       Math.max(0.3, pivot.y + Math.sin(camPitch) * camDist),
       pivot.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist
     );
-    camPos.x = THREE.MathUtils.damp(camPos.x, want.x, 14, dt);
-    camPos.y = THREE.MathUtils.damp(camPos.y, want.y, 14, dt);
-    camPos.z = THREE.MathUtils.damp(camPos.z, want.z, 14, dt);
-    camLook.x = THREE.MathUtils.damp(camLook.x, pivot.x, 18, dt);
-    camLook.y = THREE.MathUtils.damp(camLook.y, pivot.y, 18, dt);
-    camLook.z = THREE.MathUtils.damp(camLook.z, pivot.z, 18, dt);
+    camPos.x = THREE.MathUtils.damp(camPos.x, want.x, 16, dt);
+    camPos.y = THREE.MathUtils.damp(camPos.y, want.y, 16, dt);
+    camPos.z = THREE.MathUtils.damp(camPos.z, want.z, 16, dt);
+    camLook.x = THREE.MathUtils.damp(camLook.x, pivot.x, 20, dt);
+    camLook.y = THREE.MathUtils.damp(camLook.y, pivot.y, 20, dt);
+    camLook.z = THREE.MathUtils.damp(camLook.z, pivot.z, 20, dt);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    camera.fov = THREE.MathUtils.damp(camera.fov, sprintHeld && speed > 5 ? 62 : 55, 4, dt);
+    const wantFov = aiming ? 42 : sprintHeld && speed > 5 ? 62 : 55;
+    camera.fov = THREE.MathUtils.damp(camera.fov, wantFov, 8, dt);
     camera.updateProjectionMatrix();
 
     sun.position.copy(player.position).add(new THREE.Vector3(6, 12, 4));
     sun.target.position.copy(player.position);
 
-    // Lock-on marker and status line
-    if (locked) {
+    // Reticles and status line
+    aimReticle.style.display = aimBlend > 0.25 ? 'block' : 'none';
+    if (locked && !aiming) {
       const p = new THREE.Vector3(dummy.position.x, 1.3, dummy.position.z).project(camera);
       reticle.style.display = 'block';
       reticle.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
       reticle.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
     } else reticle.style.display = 'none';
+    const camWord = aiming ? 'Aiming' : locked ? 'Locked on' : 'Free camera';
     const moveWord = !grounded ? 'Jumping' : dashT > 0 ? 'Dashing' : attacking ? 'Attacking' : crouch ? 'Crouching' : speed < 0.25 ? 'Standing' : sprintHeld ? 'Sprinting' : 'Running';
-    statusEl.textContent = `${locked ? 'Locked on' : 'Free camera'} · ${weapon === 'sword' ? 'Sword' : 'Fists'} · ${moveWord} · ${speed.toFixed(1)} m/s`;
+    const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
+    statusEl.textContent = `${camWord} · ${weapon === 'sword' ? 'Sword' : 'Fists'} · ${moveWord} · ${speed.toFixed(1)} m/s${plNote}`;
 
     anim.mixer.update(dt);
     dummyAnim.mixer.update(dt);
+
+    // 2-bone analytical leg IK foot locking during ground contact to prevent sliding.
+    if (footLocks.length) {
+      player.updateMatrixWorld(true);
+      const allowLock = grounded && dashT <= 0;
+      for (const fl of footLocks) {
+        const animPos = fl.foot.getWorldPosition(new THREE.Vector3());
+        const inContact = allowLock && animPos.y <= fl.groundY + 0.055;
+        if (inContact && !fl.locked) {
+          fl.locked = true;
+          fl.lockPos.set(animPos.x, fl.groundY, animPos.z);
+        } else if (!inContact || animPos.distanceTo(fl.lockPos) > 0.35) {
+          fl.locked = false;
+        }
+        fl.weight = THREE.MathUtils.damp(fl.weight, fl.locked ? 1 : 0, 22, dt);
+        if (fl.weight > 0.01) {
+          const target = animPos.lerp(fl.lockPos, fl.weight);
+          solveTwoBoneIK(fl.thigh, fl.shin, fl.foot, target);
+        }
+      }
+    }
   }
 
   renderer.setAnimationLoop(() => {

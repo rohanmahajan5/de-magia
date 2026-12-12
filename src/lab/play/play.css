@@ -9,6 +9,8 @@ kbd { display: inline-block; padding: 0 6px; margin-right: 4px; border: 1px soli
 #target-hp { position: fixed; left: 50%; top: 20px; width: 320px; height: 10px; transform: translateX(-50%); background: #2a2f3a; border-radius: 5px; overflow: hidden; pointer-events: none; }
 #target-hp-fill { height: 100%; width: 100%; background: #c9504a; transition: width 0.2s; }
 #reticle { position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #e2c27a; border-radius: 50%; display: none; pointer-events: none; }
+#aim-reticle { position: fixed; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 50%; box-shadow: 0 0 8px rgba(143, 208, 255, 0.85), inset 0 0 4px rgba(143, 208, 255, 0.5); display: none; pointer-events: none; }
+#aim-reticle::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #8fd0ff; }
 #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 11, 14, 0.6); }
 #start.hidden { display: none; }
 #go { padding: 14px 28px; font: 600 16px system-ui; color: #17191e; background: #e2c27a; border: 0; border-radius: 8px; cursor: pointer; }
