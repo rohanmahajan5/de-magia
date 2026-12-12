@@ -1296,7 +1296,8 @@ async function init(): Promise<void> {
         // Hip casts are rough: the quick throw scatters most, a charged one a little.
         // Rougher on the move: about 2x at a jog, 3x at a sprint.
         // Exact when still or walking; scatter grows through jog (about 1x) to sprint (about 2x).
-        const moveK = THREE.MathUtils.clamp((moveSpeed - SPEED.walk) / (SPEED.jog - SPEED.walk), 0, 2.2);
+        // Lock-on is not free aim: a locked cast always scatters at least as much as one thrown at a jog.
+        const moveK = THREE.MathUtils.clamp((moveSpeed - SPEED.walk) / (SPEED.jog - SPEED.walk), 0, 2.2) + (locked ? 1.2 : 0);
         const spread = (quick ? 0.05 : 0.025) * moveK * target.distanceTo(player.position);
         target.x += (Math.random() - 0.5) * 2 * spread;
         target.y += (Math.random() - 0.5) * spread;
