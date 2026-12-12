@@ -338,7 +338,17 @@ export class Fighter {
     const a = this.attack;
     if (this.state !== 'attack' || !a || a.phase === 'recover') return Infinity;
     if (a.phase === 'strike') return Math.max(0, this.T.strikeMs - a.phaseT);
-    return Math.max(0, this.strikeStart(a) - a.t) + this.T.strikeMs;
+    const ss = this.strikeStart(a);
+    let remWindup = Math.max(0, ss - a.t);
+    if (a.heavy && a.held) {
+      const remCharge = Math.max(0, this.T.maxChargeMs - a.chargeT);
+      if (a.byAi && this.aiRelease < Infinity) {
+        remWindup = Math.min(remWindup + remCharge, Math.max(remWindup, this.aiRelease - a.t));
+      } else {
+        remWindup += remCharge;
+      }
+    }
+    return remWindup + this.T.strikeMs;
   }
 
   /** fraction of wind-up + strike elapsed (0..1) */
