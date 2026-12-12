@@ -78,17 +78,25 @@ function getHdri(key: string) {
     const dir = new THREE.Vector3(Math.cos(phi), 0, Math.sin(phi));
     const azim = THREE.MathUtils.radToDeg(Math.atan2(dir.x, -dir.z));
     hdriCache[key] = { tex, elev, azim };
-    if (P.skyType === key) { P.sunElev = Math.max(elev, 3); P.sunAzim = azim; gui.controllersRecursive().forEach((c) => c.updateDisplay()); }
+    if (!urlSun) aimLightAtHdri();
   });
   return null;
+}
+
+/** Point the sun at the HDRI's brightest texel, unless the URL pinned the sun angles. */
+const urlSun = /(^|,)sun(Elev|Azim):/.test(query.get('p') ?? '');
+function aimLightAtHdri() {
+  const h = P.skyType.startsWith('hdri') ? getHdri(P.skyType) : null;
+  if (!h) return;
+  P.sunElev = Math.max(h.elev, 3); P.sunAzim = h.azim;
+  gui?.controllersRecursive().forEach((c) => c.updateDisplay());
 }
 
 // --- presets
 const state = { mood: Object.keys(MOODS)[0], solo: '(none)', flySpeed: 30, paused: false };
 function applyPreset(p: Partial<Params>) {
   Object.assign(P, DEFAULTS, p);
-  const h = P.skyType.startsWith('hdri') ? getHdri(P.skyType) : null;
-  if (h) { P.sunElev = Math.max(h.elev, 3); P.sunAzim = h.azim; }
+  aimLightAtHdri();
   gui?.controllersRecursive().forEach((c) => c.updateDisplay());
 }
 function setMood(name: string) { state.mood = name; state.solo = '(none)'; applyPreset(MOODS[name]); title(name); }
@@ -101,7 +109,7 @@ gui.add(state, 'mood', Object.keys(MOODS)).name('Mood').onChange(setMood);
 gui.add(state, 'solo', ['(none)', ...Object.keys(SOLOS)]).name('Solo exhibit').onChange(setSolo);
 {
   let f = gui.addFolder('Sky');
-  f.add(P, 'skyType', ['stylised', 'preetham', 'hdri-day', 'hdri-sunset', 'hdri-night']).name('technique');
+  f.add(P, 'skyType', ['stylised', 'preetham', 'hdri-day', 'hdri-sunset', 'hdri-night']).name('technique').onChange(aimLightAtHdri);
   f.add(P, 'cycle').name('day cycle on');
   f.add(P, 'time', 0, 24, 0.01).name('time of day (h)');
   for (const k of ['zenith', 'mid', 'horizon', 'sunTint'] as const) f.addColor(P, k);
