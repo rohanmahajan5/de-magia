@@ -13,6 +13,7 @@ import { U as skyU } from '../sky/shared';
 import { renameUal2Clip } from '../animsets/retarget';
 import { Retargeter } from '../styles/retarget';
 import { FxRunner, type FxHandle } from './fx';
+import { createSanctuary } from './environment';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
@@ -627,6 +628,7 @@ async function init(): Promise<void> {
     loader.loadAsync('/inhouse/staff.glb'),
   ]);
 
+  const sanctuary = await createSanctuary({ scene, hf, loader });
   const fx = await FxRunner.create(scene, camera);
   fxRunner = fx;
   // One permanent light follows the newest bolt, so casting never changes the light count
@@ -657,7 +659,7 @@ async function init(): Promise<void> {
   // Pick a clean combat clearing center on the meadow
   const originX = 0;
   const originZ = 0;
-  const heightAt = (x: number, z: number) => hf.heightAt(x, z);
+  const heightAt = sanctuary.heightAt;
 
   // Place Blender Moon Gate framing the north edge of the clearing
   const gate = gateGltf.scene;
@@ -717,12 +719,7 @@ async function init(): Promise<void> {
     height: [0.32, 0.72],
     width: [0.055, 0.095],
     centreBias: 0.72,
-    mask: (x, z) => {
-      const r = Math.hypot(x - originX, z - (originZ + 3));
-      if (r < 9.5) return 0;
-      if (r < 13.5) return (r - 9.5) / 4;
-      return 1;
-    },
+    mask: sanctuary.grassMask,
   });
   const gOff = grass.geometry.getAttribute('aOffset') as THREE.InstancedBufferAttribute;
   for (let i = 0; i < gOff.count; i++) {
@@ -1512,6 +1509,7 @@ async function init(): Promise<void> {
       vel.add(dv);
     }
     player.position.addScaledVector(vel, dt);
+    sanctuary.collide(player.position);
 
     // Keep bodies from overlapping
     const sepX = player.position.x - dummy.position.x;
@@ -1802,8 +1800,9 @@ async function init(): Promise<void> {
       const n = Math.min(4, Math.ceil(scaled * 60));
       for (let i = 0; i < n; i++) step(scaled / n);
       fx.update(scaled);
+      sanctuary.update(scaled);
     }
-    renderer.render(scene, camera);
+    sanctuary.render(renderer, scene, camera);
   });
 }
 
