@@ -680,6 +680,8 @@ export class Fighter {
     if (f.state !== 'attack' || !fa || fa.phase === 'recover') return false;
     if (fa.lane !== a.lane) return false;
     if (this.pos.distanceTo(f.pos) > 3.0) return false;
+    // A fighter still holding a heavy charge hasn't released their swing yet, so don't clash early
+    if (fa.phase === 'windup' && fa.heavy && fa.held && fa.chargeT < f.T.maxChargeMs) return false;
     // Clash if foe is in strike OR late windup (within clashWindowMs of strike)
     const foeTimeToStrike = fa.phase === 'strike' ? 0 : f.strikeStart(fa) - fa.t;
     if (foeTimeToStrike > this.T.clashWindowMs) return false;
