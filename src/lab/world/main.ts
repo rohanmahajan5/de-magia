@@ -926,18 +926,30 @@ async function init(): Promise<void> {
     scene, camera, clips: allClips, heightAt, player, hpFill,
     spawn: new THREE.Vector3(originX, 0, originZ + 7.5),
     onPlayerHit: (_dmg, heavy, from) => {
-      attackT = -1;
-      attackOnHit = null;
+      interruptAttack();
       if (heavy) anim.playOnce('Hit_Knockback', 1.2, 0.05, () => anim.playOnce('LayToIdle', 1.5, 0.15));
       else anim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
       vel.subVectors(player.position, from).setY(0).setLength(heavy ? 4.5 : 1.8);
     },
-    onPlayerGuard: (parried) => anim.playOnce('Sword_Block', parried ? 1.8 : 1.4, 0.05),
-    onPlayerDown: () => anim.playOnce('Death01', 1, 0.1, () => anim.playOnce('LayToIdle', 1, 0.2)),
+    onPlayerGuard: (parried) => {
+      interruptAttack();
+      anim.playOnce('Sword_Block', parried ? 1.8 : 1.4, 0.05);
+    },
+    onPlayerDown: () => {
+      interruptAttack();
+      anim.playOnce('Death01', 1, 0.1, () => anim.playOnce('LayToIdle', 1, 0.2));
+    },
     impact: (pos, blocked) => impactAt(pos, blocked ? 0xfff2d0 : 0xff7a2e, 0.7),
     sfx: (k) => (k === 'swing' ? playWhoosh(0.55) : k === 'parry' || k === 'cast' ? playSpellCast(k === 'parry') : playHit(k !== 'hurt')),
   });
   const dummy = duel.root;
+  function interruptAttack(): void {
+    attackT = -1;
+    attackOnHit = null;
+    attackUpper = false;
+    torsoTwistTarget = 0;
+    for (let i = pendingHits.length - 1; i >= 0; i--) if (pendingHits[i].radius < 0) pendingHits.splice(i, 1);
+  }
   let dummyDown = 0;
 
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
@@ -1129,7 +1141,7 @@ async function init(): Promise<void> {
 
   /** hold = the button was held past the tap window; charge is 0..1 of the full charge time. */
   function startAttack(hold: boolean, charge: number): void {
-    if (anim.busy || !grounded || dashT > 0) return;
+    if (duel.playerDown || anim.busy || !grounded || dashT > 0) return;
     const now = performance.now();
     if (now - lastAttackAt > 1100) {
       swordCombo = 0;
@@ -1264,6 +1276,7 @@ async function init(): Promise<void> {
   }
 
   function inputDir(): THREE.Vector3 {
+    if (duel.playerDown) return new THREE.Vector3();
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
     const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
     const fx = -Math.sin(camYaw);
@@ -1273,7 +1286,7 @@ async function init(): Promise<void> {
   }
 
   function startDash(): void {
-    if (anim.busy || !grounded || dashT > 0) return;
+    if (duel.playerDown || anim.busy || !grounded || dashT > 0) return;
     const dir = inputDir();
     if (dir.lengthSq() < 0.01) dir.set(Math.sin(yaw), 0, Math.cos(yaw));
     dashDir.copy(dir.normalize());
@@ -1325,7 +1338,7 @@ async function init(): Promise<void> {
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
-    if (e.code === 'Space' && grounded && !anim.busy) {
+    if (e.code === 'Space' && grounded && !anim.busy && !duel.playerDown) {
       vy = JUMP_SPEED;
       grounded = false;
     }
@@ -1779,7 +1792,7 @@ async function init(): Promise<void> {
       }
     }
 
-    duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
+    if (active) duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
     dummyDown = duel.down ? 1 : 0;
 
     // Camera

@@ -74,6 +74,7 @@ const PARRY_WINDOW = 0.3;
 const RING = 2.5;
 const BOLT_COLOR = 0xff7a2e;
 const CAST_WINDUP = 0.85;
+const BOLT_SPEED = 14;
 const UP = new THREE.Vector3(0, 1, 0);
 const simpleGuard = new URLSearchParams(location.search).get('guard') === 'simple';
 
@@ -372,6 +373,10 @@ export class Duelist {
       this.flick.x += e.movementX || 0;
       this.flick.y += e.movementY || 0;
     });
+  }
+
+  get playerDown(): boolean {
+    return this.playerHp <= 0;
   }
 
   get down(): boolean {
@@ -758,7 +763,7 @@ export class Duelist {
     tail.reset(from);
     this.o.scene.add(head, tail.mesh);
     const p = this.o.player.position;
-    const vel = new THREE.Vector3(p.x, p.y + 1.1, p.z).sub(from).setLength(14);
+    const vel = new THREE.Vector3(p.x, p.y + 1.1, p.z).sub(from).setLength(BOLT_SPEED);
     this.bolts.push({ head, tail, vel, life: 2.2, homing: 0.45, reflected: false, passed: false });
     this.o.sfx('swing');
   }
@@ -772,8 +777,8 @@ export class Duelist {
       const target = b.reflected ? this.chest() : chestP;
       if (b.homing > 0 || b.reflected) {
         b.homing -= dt;
-        const want = target.clone().sub(pos).setLength(b.vel.length());
-        b.vel.lerp(want, Math.min(1, (b.reflected ? 8 : 2.2) * dt));
+        const want = target.clone().sub(pos).setLength(BOLT_SPEED);
+        b.vel.lerp(want, Math.min(1, (b.reflected ? 8 : 2.2) * dt)).setLength(BOLT_SPEED);
       }
       pos.addScaledVector(b.vel, dt);
       b.tail.push(pos);
@@ -793,6 +798,7 @@ export class Duelist {
         } else if (f.stance && facing && fresh) {
           b.reflected = true;
           b.life = 2;
+          b.vel.copy(this.chest().sub(pos).setLength(BOLT_SPEED));
           this.o.onPlayerGuard(true);
           this.o.sfx('parry');
           this.callout('Deflected', 'parry');
