@@ -409,10 +409,13 @@ function syncToggles() {
   figure.visible = ui.figure.checked;
   current?.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'wireframe' in m && m.userData.uniforms) m.wireframe = ui.wire.checked; });
 }
+// true once the Look slider was set by the user or the URL; exhibit defaults then stop overriding it
+let paintPinned = params.has('paint');
 Object.values(ui).forEach((el) => el.addEventListener('input', () => {
   syncToggles();
   // keep the URL shareable: it always reflects the options currently shown
-  if (el === ui.paint) params.set('paint', ui.paint.value);
+  if (el === ui.paint) paintPinned = true;
+  params.set('paint', ui.paint.value);
   for (const k of ['triplanar', 'antitile', 'heightblend', 'fog', 'figure', 'wire'] as const) params.set(k, ui[k].checked ? '1' : '0');
   params.set('debug', ui.debug.value);
   history.replaceState(null, '', `?${params}`);
@@ -450,7 +453,8 @@ async function select(id: string, cam?: number) {
   current = built; currentId = ex.id;
   scene.add(built.group);
   applyEnv(ex.env);
-  if (built.defaults?.paint !== undefined && !params.has('paint')) ui.paint.value = String(built.defaults.paint);
+  if (built.defaults?.paint !== undefined && !paintPinned) ui.paint.value = String(built.defaults.paint);
+  if (params.has('paint')) params.set('paint', ui.paint.value);
   $('info').textContent = ex.info;
   const cams = $('cams'); cams.innerHTML = '';
   built.cams.forEach((c, i) => { const b = document.createElement('button'); b.textContent = `${i + 1} ${c.name}`; b.onclick = () => setCam(i); cams.appendChild(b); });
