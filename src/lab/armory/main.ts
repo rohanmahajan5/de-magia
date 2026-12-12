@@ -557,6 +557,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyQ' || e.code === 'ArrowLeft') cycleVariant(-1);
   else if (e.code === 'KeyE' || e.code === 'ArrowRight') cycleVariant(1);
   else if (e.code === 'Space') {
+    if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) return;
     e.preventDefault();
     spinInput.checked = !spinInput.checked;
   } else if (e.code === 'KeyR') {
