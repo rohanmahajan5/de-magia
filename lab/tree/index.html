@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Tradition Trees</title>
+    <link rel="stylesheet" href="/src/lab/tree/tree.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/lab/" class="back">All Labs</a>
+      <div id="tabs"></div>
+      <div id="points"><span id="pts">0</span><small>points</small><button id="more">+5</button><button id="reset">Reset</button></div>
+    </header>
+    <main>
+      <div id="wheel"></div>
+      <div id="board"></div>
+      <div id="card"></div>
+    </main>
+    <footer>
+      <div id="baseline"></div>
+      <div id="legend">
+        <span><i class="k active"></i>Ability</span><span><i class="k form"></i>Upgraded form</span><span><i class="k passive"></i>Passive bonus</span><span><i class="k utility"></i>Non-combat</span>
+        <span class="hint">Click: learn / rank up · Right click: add to <kbd>E</kbd> cycle</span>
+      </div>
+    </footer>
+    <script type="module" src="/src/lab/tree/main.ts"></script>
+  </body>
+</html>

@@ -27,8 +27,8 @@ export interface Sanctuary {
   /** Pushes a position out of solid props (columns, lanterns, walls, rocks). */
   collide(pos: THREE.Vector3, radius?: number): void;
   update(dt: number): void;
-  /** Replaces renderer.render: scene pre-pass for the water (refraction, depth colour, shore foam), then the frame. */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
+  /** Call once per frame before the final render: draws the scene without water for the pond's refraction and depth. */
+  prepass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
 }
 
 const smooth = (a: number, b: number, x: number) => {
@@ -474,7 +474,7 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
     const key = sun ? sun.intensity * (0.2126 * sun.color.r + 0.7152 * sun.color.g + 0.0722 * sun.color.b) : 2.5;
     const dusk = 1 - smooth(0.6, 2.4, key);
     for (const { l, base } of lights) l.intensity = base * (0.25 + 1.1 * dusk);
-    for (const h of halos) h.opacity = 0.14 + 0.66 * dusk;
+    for (const h of halos) h.opacity = 0.14 + 0.3 * dusk;
     const pulse = 0.5 + 0.5 * Math.sin(t * 1.3);
     sealGlow.emissiveIntensity = (1.5 + 0.9 * pulse) * (0.8 + 0.6 * dusk);
     for (const c of [crystalMat, crystalGold, crystalJade]) c.emissiveIntensity = (1.1 + 0.35 * Math.sin(t * 0.9 + c.id)) * (0.8 + 0.7 * dusk);
@@ -520,34 +520,34 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
     vista: [16, 19, -44, -2, 0, 12],
   };
   const view = VIEWS[new URLSearchParams(location.search).get('view') ?? ''];
-  const render = (renderer: THREE.WebGLRenderer, sc: THREE.Scene, camera: THREE.PerspectiveCamera) => {
+  const prepass = (renderer: THREE.WebGLRenderer, sc: THREE.Scene, camera: THREE.PerspectiveCamera) => {
     if (view) {
       camera.position.set(view[0], heightAt(view[0], view[2]) + view[1], view[2]);
       camera.lookAt(view[3], heightAt(view[3], view[5]) + view[4], view[5]);
     }
     // Pond out of view or far away: skip the pre-pass and draw the frame once.
     const dist = Math.hypot(camera.position.x - POND.x, camera.position.z - POND.z);
-    if (dist > 140) { water.mesh.visible = false; renderer.render(sc, camera); return; }
+    water.mesh.visible = dist <= 140;
+    if (dist > 140) return;
     water.mesh.visible = false;
     renderer.getDrawingBufferSize(size);
     if (rig.sceneRT.width !== size.x || rig.sceneRT.height !== size.y) rig.sceneRT.setSize(size.x, size.y);
     rig.uniforms.uRes.value.copy(size);
     rig.uniforms.uNear.value = camera.near;
     rig.uniforms.uFar.value = camera.far;
+    // the pre-pass reuses last frame's shadow maps; the caller's final pass redraws them
+    const auto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(rig.sceneRT);
     renderer.clear();
     renderer.render(sc, camera);
     renderer.setRenderTarget(null);
-    water.mesh.visible = true;
-    // shadow maps were just drawn by the pre-pass; do not draw them twice
-    const auto = renderer.shadowMap.autoUpdate;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.render(sc, camera);
     renderer.shadowMap.autoUpdate = auto;
+    water.mesh.visible = true;
   };
 
   update(0);
-  return { heightAt, grassMask, collide, update, render };
+  return { heightAt, grassMask, collide, update, prepass };
 }
 
 const BRIDGE_ARC = 1.0;

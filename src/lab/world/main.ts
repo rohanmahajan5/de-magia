@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadHeightfield } from '../terrain/heightfield';
 import { loadTextureArray, makeTerrainMaterial, terrainGlobals, type LayerDef } from '../terrain/terrainMaterial';
 import { inhouse } from '../vegetation/assets';
@@ -14,6 +13,11 @@ import { renameUal2Clip } from '../animsets/retarget';
 import { Retargeter } from '../styles/retarget';
 import { FxRunner, type FxHandle } from './fx';
 import { createSanctuary } from './environment';
+import { WorldPhysics, flatDir } from './physics';
+import { WorldPost, type PostQuality } from './post';
+import type { PostPipeline } from '../vfx/core/post';
+import { WeaponsRig, type CharId, type Weapon, type WeaponPoseInput } from './weapons';
+import { createDuelist } from './enemy';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
@@ -27,18 +31,19 @@ const AIR_CONTROL = 0.25;
 const TURN_RATE = 10;
 const GRAVITY = 22;
 const JUMP_SPEED = 7.4;
-const DASH_SPEED = 9.5;
-const DASH_TIME = 0.55;
+const DASH_SPEED = 12.5;
+const DASH_TIME = 0.62;
 const TAP_MS = 180;
 const MELEE_REACH = 2.4;
 
-type Weapon = 'fists' | 'sword' | 'staff';
-type SpellId = 'bolt' | 'beam' | 'lightning' | 'phalanx' | 'sigil' | 'ward';
+type SpellId = 'bolt' | 'burst' | 'beam' | 'lightning' | 'phalanx' | 'sigil' | 'ward';
+type TreeId = 'kabbalah' | 'vedic' | 'daoist';
 const HOLD_MS = 190;
 const CHARGE_MS = 1300;
 const WEAPON_LABEL: Record<Weapon, string> = { fists: 'Fists', sword: 'Sword', staff: 'Staff' };
 const SPELL_LABEL: Record<SpellId, string> = {
   bolt: 'Bolt',
+  burst: 'Burst',
   beam: 'Beam',
   lightning: 'Lightning',
   phalanx: 'Spectral Blades',
@@ -46,25 +51,42 @@ const SPELL_LABEL: Record<SpellId, string> = {
   ward: 'Ward',
 };
 const SPELL_NOTE: Record<SpellId, string> = {
-  bolt: 'Fast projectile',
+  bolt: 'Basic projectile',
+  burst: 'Close-range shockwave around you',
   beam: 'Sustained ray that tracks your aim',
   lightning: 'Strike at the reticle',
   phalanx: 'Five blades that fall on the target',
   sigil: 'Ground seal that detonates after 3 s',
   ward: 'Glyph shield around you',
 };
-const WHEEL: { label: string; weapon: Weapon; spell?: SpellId }[] = [
+const WHEEL: { label: string; weapon: Weapon }[] = [
   { label: 'Sword', weapon: 'sword' },
-  { label: 'Bolt', weapon: 'staff', spell: 'bolt' },
-  { label: 'Beam', weapon: 'staff', spell: 'beam' },
-  { label: 'Lightning', weapon: 'staff', spell: 'lightning' },
+  { label: 'Staff', weapon: 'staff' },
   { label: 'Fists', weapon: 'fists' },
-  { label: 'Blades', weapon: 'staff', spell: 'phalanx' },
-  { label: 'Sigil', weapon: 'staff', spell: 'sigil' },
-  { label: 'Ward', weapon: 'staff', spell: 'ward' },
+];
+/** Each tree lists its abilities from basic to advanced; `cycle` is what E steps through by default. */
+const TREES: { id: TreeId; label: string; color: number; abilities: SpellId[]; cycle: SpellId[] }[] = [
+  { id: 'kabbalah', label: 'Kabbalah', color: 0x9fd0ff, abilities: ['bolt', 'beam', 'ward', 'sigil'], cycle: ['bolt', 'beam'] },
+  { id: 'vedic', label: 'Vedic', color: 0xffb04a, abilities: ['bolt', 'burst', 'sigil'], cycle: ['bolt', 'burst'] },
+  { id: 'daoist', label: 'Daoist', color: 0x7fe6b8, abilities: ['bolt', 'lightning', 'phalanx', 'sigil'], cycle: ['bolt', 'lightning'] },
+];
+const TUTORIAL: { on: string; text: string }[] = [
+  { on: 'move', text: 'Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and look with the mouse. Hold <kbd>Shift</kbd> to sprint.' },
+  { on: 'roll', text: 'Tap <kbd>Shift</kbd> to roll. Rolling through an attack avoids it.' },
+  { on: 'weapon-sword', text: 'Press <kbd>2</kbd> to draw the Sword. (<kbd>1</kbd> Fists, <kbd>3</kbd> Staff; the bar at the bottom shows what you hold.)' },
+  { on: 'melee-quick', text: 'Tap <kbd>Left click</kbd> to slash. Keep tapping for a 3-hit combo.' },
+  { on: 'melee-charged', text: 'Hold <kbd>Left click</kbd>, then release, for a heavy attack. Longer hold hits harder.' },
+  { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy.' },
+  { on: 'melee-stance', text: 'While guarding, <kbd>Left click</kbd> for a different attack.' },
+  { on: 'weapon-staff', text: 'Press <kbd>3</kbd> for the Staff. It casts your current ability.' },
+  { on: 'cast-quick', text: 'Tap <kbd>Left click</kbd> for a quick throw at the dot. It is less accurate while you run.' },
+  { on: 'cast-aimed', text: 'Hold <kbd>Right click</kbd> to aim over the shoulder, then <kbd>Left click</kbd> for an accurate cast.' },
+  { on: 'ability', text: 'Press <kbd>E</kbd> to switch to the next ability in this tree.' },
+  { on: 'tree', text: 'Press <kbd>Tab</kbd> to switch tree: Kabbalah, Vedic, Daoist. Each has its own abilities.' },
+  { on: 'inventory', text: 'Press <kbd>I</kbd> for the inventory. Click abilities there to choose which ones <kbd>E</kbd> cycles through.' },
+  { on: 'lock', text: 'Click the <kbd>Middle mouse</kbd> button to lock on to the enemy. Click again to release.' },
 ];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
-type CharId = 'vita' | 'mannequin';
 
 const view = document.getElementById('view')!;
 const statusEl = document.getElementById('status')!;
@@ -303,6 +325,18 @@ let currentChar: CharId = 'vita';
 const sunVec = new THREE.Vector3(0.45, 0.78, 0.42).normalize();
 
 let fxRunner: FxRunner | null = null;
+const post = new WorldPost(renderer, scene, camera, {
+  initialQuality: 'low',
+  hasActiveFx: () => fxRunner?.hasActive() ?? false,
+});
+function applyPostQuality(q: PostQuality): void {
+  post.setQuality(q);
+  const actual = post.getQuality();
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-post]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.post === actual);
+    if (!post.supported && b.dataset.post !== 'off') b.disabled = true;
+  });
+}
 const MOOD_FX: Record<MoodId, { style: FxStyle; body: number }> = {
   teyvat: { style: 'radiant', body: 0.9 },
   erdtree: { style: 'radiant', body: 0.75 },
@@ -315,6 +349,7 @@ function applyMood(id: MoodId): void {
     fxRunner.style = MOOD_FX[id].style;
     fxRunner.setBody(MOOD_FX[id].body);
   }
+  post.setMood(id);
   const m = MOODS[id];
   const el = THREE.MathUtils.degToRad(m.sunElev);
   const az = THREE.MathUtils.degToRad(m.sunAzim);
@@ -410,11 +445,27 @@ class Animator {
   private loco?: THREE.AnimationAction;
   private oneShot?: THREE.AnimationAction;
   private onDone?: () => void;
+  private upper?: THREE.AnimationAction;
+  private upperDone?: () => void;
+  private upperLoop?: THREE.AnimationAction;
+  private upperActions = new Map<string, THREE.AnimationAction>();
+  private clips = new Map<string, THREE.AnimationClip>();
 
   constructor(root: THREE.Object3D, clips: THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(root);
-    for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+    for (const c of clips) {
+      this.actions.set(c.name, this.mixer.clipAction(c));
+      this.clips.set(c.name, c);
+    }
     this.mixer.addEventListener('finished', (e) => {
+      if (e.action === this.upper) {
+        const done = this.upperDone;
+        this.upper = undefined;
+        this.upperDone = undefined;
+        e.action.fadeOut(0.16);
+        done?.();
+        return;
+      }
       if (e.action !== this.oneShot) return;
       const done = this.onDone;
       this.endOneShot(0.18);
@@ -423,7 +474,45 @@ class Animator {
   }
 
   get busy(): boolean {
-    return !!this.oneShot;
+    return !!this.oneShot || !!this.upper;
+  }
+
+  /** Spine, arms and head only, so the clip can play over whatever the legs are doing. */
+  private upperAction(name: string): THREE.AnimationAction | undefined {
+    let a = this.upperActions.get(name);
+    const src = this.clips.get(name);
+    if (!a && src) {
+      const tracks = src.tracks.filter((t) => UPPER_TRACK.test(t.name));
+      a = this.mixer.clipAction(new THREE.AnimationClip(`${name}__upper`, src.duration, tracks));
+      this.upperActions.set(name, a);
+    }
+    return a;
+  }
+
+  /** One-shot on the upper body. Its weight dwarfs locomotion's, so it wins on the bones it owns. */
+  playUpper(name: string, timeScale = 1, fade = 0.08, onDone?: () => void): void {
+    const next = this.upperAction(name);
+    if (!next) {
+      onDone?.();
+      return;
+    }
+    if (this.upper && this.upper !== next) this.upper.fadeOut(fade);
+    next.reset();
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+    next.timeScale = timeScale;
+    next.setEffectiveWeight(UPPER_WEIGHT).fadeIn(fade).play();
+    this.upper = next;
+    this.upperDone = onDone;
+  }
+
+  /** Looping upper-body pose (guard) held over locomotion; null clears it. */
+  setUpperLoop(name: string | null, fade = 0.15): void {
+    const next = name ? this.upperAction(name) : undefined;
+    if (next === this.upperLoop) return;
+    this.upperLoop?.fadeOut(fade);
+    if (next) next.reset().setEffectiveWeight(UPPER_WEIGHT).fadeIn(fade).play();
+    this.upperLoop = next;
   }
 
   has(name: string): boolean {
@@ -471,6 +560,75 @@ class Animator {
     } else o.fadeOut(fade);
   }
 }
+
+/** Ribbon swept by the real blade: each frame adds the blade's base and tip, so the arc is the swing itself. */
+class BladeTrail {
+  mesh: THREE.Mesh;
+  private pos: Float32Array;
+  private alpha: Float32Array;
+  private ages: number[] = [];
+  private pts: THREE.Vector3[] = [];
+  private static N = 28;
+  private static LIFE = 0.2;
+
+  constructor() {
+    const n = BladeTrail.N;
+    this.pos = new Float32Array(n * 2 * 3);
+    this.alpha = new Float32Array(n * 2);
+    const idx: number[] = [];
+    for (let i = 0; i < n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
+    g.setIndex(idx);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xffffff) } },
+      vertexShader: 'attribute float aAlpha; varying float vA; varying float vEdge; void main(){ vA = aAlpha; vEdge = mod(float(gl_VertexID), 2.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; varying float vA; varying float vEdge; void main(){ float e = smoothstep(0.0, 1.0, vEdge); gl_FragColor = vec4(mix(uColor, vec3(1.0), e * e * 0.7) * (0.5 + 1.6 * e * e), vA * (0.15 + 0.85 * e)); }',
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+  }
+
+  /** Pass base/tip while swinging; pass nothing to let the ribbon fade out. */
+  update(dt: number, color: number, base?: THREE.Vector3, tip?: THREE.Vector3): void {
+    for (let i = 0; i < this.ages.length; i++) this.ages[i] += dt;
+    while (this.ages.length && this.ages[0] > BladeTrail.LIFE) {
+      this.ages.shift();
+      this.pts.splice(0, 2);
+    }
+    if (base && tip) {
+      this.ages.push(0);
+      this.pts.push(base.clone(), tip.clone());
+      if (this.ages.length > BladeTrail.N) {
+        this.ages.shift();
+        this.pts.splice(0, 2);
+      }
+    }
+    const n = this.ages.length;
+    for (let i = 0; i < BladeTrail.N; i++) {
+      const j = Math.min(i, n - 1);
+      for (let k = 0; k < 2; k++) {
+        const p = j >= 0 ? this.pts[j * 2 + k] : undefined;
+        this.pos.set(p ? [p.x, p.y, p.z] : [0, 0, 0], (i * 2 + k) * 3);
+        this.alpha[i * 2 + k] = j >= 0 && i < n ? 1 - this.ages[j] / BladeTrail.LIFE : 0;
+      }
+    }
+    this.mesh.visible = n > 1;
+    const g = this.mesh.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.aAlpha.needsUpdate = true;
+    (this.mesh.material as THREE.ShaderMaterial).uniforms.uColor.value.set(color);
+  }
+}
+
+const UPPER_TRACK = /^DEF-(head|neck|f_|thumb|hand|forearm|upper_arm|shoulder|spine00[1-3])/;
+const UPPER_WEIGHT = 30;
 
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -629,7 +787,7 @@ async function init(): Promise<void> {
   ]);
 
   const sanctuary = await createSanctuary({ scene, hf, loader });
-  const fx = await FxRunner.create(scene, camera);
+  const fx = await FxRunner.create(scene, camera, post as unknown as PostPipeline);
   fxRunner = fx;
   // One permanent light follows the newest bolt, so casting never changes the light count
   // (adding or removing a light makes three.js recompile every lit material).
@@ -783,45 +941,14 @@ async function init(): Promise<void> {
   let fistCombo = 0;
   let lastAttackAt = 0;
 
-  // Attach Blender-authored Sword & Staff to BOTH mannequin right hand and Vita right hand
-  const prepWeapon = (src: THREE.Object3D, scale: number, rx: number, ry: number, rz: number, py: number) => {
-    const g = src.clone(true);
-    prep(g);
-    g.scale.setScalar(scale);
-    g.rotation.set(rx, ry, rz);
-    g.position.set(0, py, 0.03);
-    return g;
-  };
-  const swordM = prepWeapon(swordGltf.scene, 0.9, Math.PI / 2, 0, 0, 0.08);
-  const swordV = prepWeapon(swordGltf.scene, 0.85, Math.PI / 2, 0, 0, 0.06);
-  const staffM = prepWeapon(staffGltf.scene, 0.85, Math.PI / 2, 0, 0, 0.08);
-  const staffV = prepWeapon(staffGltf.scene, 0.82, Math.PI / 2, 0, 0, 0.06);
-  const staffTipM = new THREE.Object3D();
-  staffTipM.position.set(0, 1.35, 0);
-  staffM.add(staffTipM);
-  const staffTipV = new THREE.Object3D();
-  staffTipV.position.set(0, 1.35, 0);
-  staffV.add(staffTipV);
-
   const bones = new Map<string, THREE.Bone>();
-  let handM: THREE.Object3D | undefined;
   body.traverse((n) => {
     if ((n as THREE.Bone).isBone) bones.set(n.name, n as THREE.Bone);
-    if (/hand\.?R$/i.test(n.name)) handM = n;
   });
-  let handV: THREE.Object3D | undefined;
-  vita.traverse((n) => {
-    if (n.name === 'J_Bip_R_Hand') handV = n;
-  });
-  handM?.add(swordM, staffM);
-  handV?.add(swordV, staffV);
 
   const spineBones = ['DEF-spine.001', 'DEF-spine.002', 'DEF-spine.003']
     .map((n) => bones.get(n) ?? bones.get(n.replace('.', '')))
     .filter((b): b is THREE.Bone => !!b);
-  const upperArmR = bones.get('DEF-upper_arm.R') ?? bones.get('DEF-upper_armR');
-  const forearmR = bones.get('DEF-forearm.R') ?? bones.get('DEF-forearmR');
-  const handRBone = bones.get('DEF-hand.R') ?? bones.get('DEF-handR');
 
   function applyChar(id: CharId): void {
     currentChar = id;
@@ -873,32 +1000,39 @@ async function init(): Promise<void> {
     }
   }
 
-  // Target sparring dummy on the meadow
-  const dummyBody = SkeletonUtils.clone(body);
-  dummyBody.traverse((n) => {
-    const m = n as THREE.Mesh;
-    if (m.isMesh) {
-      m.visible = true;
-      m.material = new THREE.MeshStandardMaterial({ color: 0xb85c48, roughness: 0.72 });
-    }
+  const weapons = new WeaponsRig({ body, vita, swordScene: swordGltf.scene, staffScene: staffGltf.scene });
+  // Enemy duelist (enemy.ts): approaches, circles, telegraphs, blocks/dodges; owns the player HP bar
+  const duel = await createDuelist({
+    scene, camera, clips: allClips, heightAt, player, hpFill,
+    spawn: new THREE.Vector3(originX, 0, originZ + 7.5),
+    onPlayerHit: (_dmg, heavy, from) => {
+      interruptAttack();
+      if (heavy) anim.playOnce('Hit_Knockback', 1.2, 0.05, () => anim.playOnce('LayToIdle', 1.5, 0.15));
+      else anim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
+      vel.subVectors(player.position, from).setY(0).setLength(heavy ? 4.5 : 1.8);
+    },
+    onPlayerGuard: (parried) => {
+      interruptAttack();
+      anim.playOnce('Sword_Block', parried ? 1.8 : 1.4, 0.05);
+    },
+    onPlayerDown: () => {
+      interruptAttack();
+      anim.playOnce('Death01', 1, 0.1, () => anim.playOnce('LayToIdle', 1, 0.2));
+    },
+    impact: (pos, blocked) => impactAt(pos, blocked ? 0xfff2d0 : 0xff7a2e, 0.7),
+    sfx: (k) => (k === 'swing' ? playWhoosh(0.55) : k === 'parry' || k === 'cast' ? playSpellCast(k === 'parry') : playHit(k !== 'hurt')),
   });
-  const dummy = new THREE.Group();
-  dummy.add(dummyBody);
-  const dummyHit = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.48, 0.48, 1.85, 12),
-    new THREE.MeshBasicMaterial({ visible: false })
-  );
-  dummyHit.position.y = 0.92;
-  dummy.add(dummyHit);
-  const dx0 = originX;
-  const dz0 = originZ + 7.5;
-  dummy.position.set(dx0, heightAt(dx0, dz0), dz0);
-  dummy.rotation.y = Math.PI;
-  scene.add(dummy);
-  const dummyAnim = new Animator(dummyBody, allClips);
-  dummyAnim.setLoco('Idle_Loop');
-  let dummyHp = 100;
+  const dummy = duel.root;
+  function interruptAttack(): void {
+    attackT = -1;
+    attackOnHit = null;
+    attackUpper = false;
+    torsoTwistTarget = 0;
+    for (let i = pendingHits.length - 1; i >= 0; i--) if (pendingHits[i].radius < 0) pendingHits.splice(i, 1);
+  }
   let dummyDown = 0;
+
+  const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.root }, { x: originX, z: originZ });
 
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
   function impactAt(pos: THREE.Vector3, color: number, scale = 1): void {
@@ -906,17 +1040,21 @@ async function init(): Promise<void> {
     fx.play('impact', { life: 0.9, pool: 4, params: { color: hex(color), scale }, place: (h) => h.position.set(at.x, at.y - 1.5, at.z) });
   }
 
-  function hitDummy(dmg: number, heavy = false): void {
-    if (dummyDown > 0) return;
-    playHit(heavy);
-    impactAt(new THREE.Vector3(dummy.position.x, dummy.position.y + 1.15, dummy.position.z), MOODS[currentMood].spellColor, heavy ? 1.2 : 0.8);
-    dummyHp = Math.max(0, dummyHp - dmg);
-    hpFill.style.width = `${dummyHp}%`;
-    if (dummyHp <= 0) {
-      dummyDown = 4;
-      dummyAnim.playOnce('Death01', 1, 0.1);
-      if (locked) locked = false;
-    } else dummyAnim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
+  function hitDummy(dmg: number, heavy = false, from: THREE.Vector3 = player.position): void {
+    const r = duel.hit(dmg, heavy);
+    if (r === 'none' || r === 'dodged') return;
+    playHit(heavy || r === 'blocked');
+    const hitPos = duel.chest();
+    impactAt(hitPos, r === 'blocked' ? 0xfff2d0 : MOODS[currentMood].spellColor, heavy ? 0.75 : 0.5);
+    const kbDir = flatDir(from, duel.position);
+    if (duel.hp <= 0) {
+      physics.activateTargetRagdoll(kbDir, hitPos, heavy ? 8.5 : 4.8);
+    } else if (r === 'hit') {
+      physics.knockbackTarget(kbDir, heavy ? 6.5 : 2.2);
+    } else if (r === 'blocked') {
+      physics.knockbackTarget(kbDir, heavy ? 2.4 : 0.9);
+    }
+    if (duel.down && locked) locked = false;
   }
 
   // Input & combat state
@@ -935,7 +1073,18 @@ async function init(): Promise<void> {
   let charging = false;
   let chargeFx: FxHandle | null = null;
   let spell: SpellId = 'bolt';
-  let sigilTurn = 0;
+  let treeIdx = 0;
+  const cycles = TREES.map((t) => new Set<SpellId>(t.cycle));
+  const lastInTree: SpellId[] = TREES.map((t) => t.cycle[0]);
+  let attackUpper = false;
+  let bladeTrailBoost = 1;
+  const bladeTrail = new BladeTrail();
+  scene.add(bladeTrail.mesh);
+  const bladeLen: Partial<Record<CharId, number>> = {};
+  const bladeBase = new THREE.Vector3();
+  const bladeTip = new THREE.Vector3();
+  let torsoTwist = 0;
+  let torsoTwistTarget = 0;
   let wheelOpen = false;
   let wheelPick = -1;
   let invOpen = false;
@@ -950,6 +1099,7 @@ async function init(): Promise<void> {
   let aimBlend = 0;
   let landDip = 0;
   let warpYaw = 0;
+  let warpBack = false;
   let pointerLockBlocked = false;
   let lastMouseX: number | null = null;
   let lastMouseY: number | null = null;
@@ -981,6 +1131,8 @@ async function init(): Promise<void> {
         if (t > 1.5 && t < best && y >= dummy.position.y && y <= dummy.position.y + 1.9) best = t;
       }
     }
+    const propHitT = physics.raycastProp(o, d, best);
+    if (propHitT !== null && propHitT < best) best = propHitT;
     let prev = 1.5;
     for (let t = 1.5; t < best; t += 0.4 + t * 0.03) {
       if (o.y + d.y * t < heightAt(o.x + d.x * t, o.z + d.z * t)) {
@@ -1003,20 +1155,25 @@ async function init(): Promise<void> {
   const groundAt = (p: THREE.Vector3) => new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z);
 
   function meleeHit(dmg: number, reach: number, heavy = false): void {
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const strikePt = player.position.clone().addScaledVector(fwd, reach * 0.65);
+    strikePt.y += 1.05;
+    physics.impulseAt(strikePt, heavy ? 2.4 : 1.5, heavy ? 6.5 : 2.2, { dir: fwd });
     const dx = dummy.position.x - player.position.x;
     const dz = dummy.position.z - player.position.z;
-    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy);
+    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy, player.position);
   }
 
   function slashFx(scale = 1): void {
-    const y = yaw;
-    fx.play('slash', { life: 0.9, pool: 3, params: { color: hex(MOODS[currentMood].spellColor), scale }, place: (h) => { h.position.copy(player.position); h.rotation.y = y; } });
+    // The arc is drawn by bladeTrail from the blade's real motion; this only widens it for heavy swings.
+    bladeTrailBoost = scale;
   }
 
   function slam(power: number): void {
     const at = player.position.clone().add(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(1.2));
     at.y = heightAt(at.x, at.z);
     fx.play('shockwave', { life: 2.2, params: { scale: 0.7 + 0.4 * power }, place: (h) => h.position.copy(at) });
+    physics.impulseAt(at, 4.2 + power * 1.4, 7.5 + power * 4.5, { up: 0.55 });
     pendingHits.push({ t: 0.12, pos: at, radius: 3 + power, dmg: 18 + 14 * power });
     playHit(true);
   }
@@ -1037,16 +1194,16 @@ async function init(): Promise<void> {
   }
 
   function castSpell(power: number, fromHand: boolean): void {
-    const accent = MOODS[currentMood].spellColor;
+    const accent = TREES[treeIdx].color;
     const scale = Math.min(2, 0.55 + 0.45 * power);
-    const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
-    const handObj = currentChar === 'vita' ? handV : handM;
-    const src = fromHand && handObj ? handObj : tipObj;
-    const spawn = src.getWorldPosition(new THREE.Vector3());
-    if (spawn.y < player.position.y + 0.9) spawn.y = player.position.y + 1.25;
+    const spawn = weapons.getSpellOrigin(weapon, currentChar, player.position, fromHand);
     const aim = spellAimPoint.clone();
     if (spell === 'bolt') {
       spawnBolt(spawn, 18 * power, 26 + 10 * power, accent, scale, 2.4);
+    } else if (spell === 'burst') {
+      const at = player.position.clone();
+      fx.play('shockwave', { life: 2.2, params: { scale: 0.3 + 0.12 * power }, place: (h) => h.position.copy(at) });
+      pendingHits.push({ t: 0.08, pos: at, radius: 3.2 + power, dmg: 26 * power });
     } else if (spell === 'beam') {
       beamT = 0;
       beamTick = 0;
@@ -1057,7 +1214,7 @@ async function init(): Promise<void> {
       fx.play('beam', {
         life: 2.5,
         follow: true,
-        params: { scale },
+        params: { scale: 0.3 + 0.15 * power },
         place: (h) => {
           h.quaternion.setFromUnitVectors(xAxis, beamDir);
           h.position.copy(beamOrigin).sub(new THREE.Vector3(-5.5, 1.5, 0).applyQuaternion(h.quaternion));
@@ -1078,7 +1235,7 @@ async function init(): Promise<void> {
     } else if (spell === 'sigil') {
       const at = groundAt(aim);
       at.y += 0.05;
-      const id = ['sigil-kabbalah', 'sigil-vedic', 'sigil-daoist'][sigilTurn++ % 3];
+      const id = `sigil-${TREES[treeIdx].id}`;
       fx.play(id, { life: 6.4, params: { scale }, place: (h) => h.position.copy(at) });
       pendingHits.push({ t: 3.3, pos: at, radius: 3.2 * scale, dmg: 45 * power });
     } else {
@@ -1089,7 +1246,8 @@ async function init(): Promise<void> {
 
   /** hold = the button was held past the tap window; charge is 0..1 of the full charge time. */
   function startAttack(hold: boolean, charge: number): void {
-    if (anim.busy || !grounded || dashT > 0) return;
+    if (duel.playerDown || anim.busy || !grounded || dashT > 0) return;
+    tut(weapon === 'staff' ? (aiming ? 'cast-aimed' : hold ? 'cast-charged' : 'cast-quick') : stance ? 'melee-stance' : hold ? 'melee-charged' : 'melee-quick');
     const now = performance.now();
     if (now - lastAttackAt > 1100) {
       swordCombo = 0;
@@ -1100,12 +1258,30 @@ async function init(): Promise<void> {
     attackResolved = false;
     attackT = 0;
     const framed = aiming || stance;
-    if (locked && !framed && dummyDown <= 0) {
-      yaw = Math.atan2(dummy.position.x - player.position.x, dummy.position.z - player.position.z);
+    const moveSpeed = Math.hypot(vel.x, vel.z);
+    const faceYaw = locked && !framed && dummyDown <= 0
+      ? Math.atan2(dummy.position.x - player.position.x, dummy.position.z - player.position.z)
+      : camYaw + Math.PI;
+    // Moving attacks, and every quick throw, play on the upper body only: the legs keep
+    // their stride and the torso twists toward the target instead of the whole body snapping round.
+    const lunging = stance || (hold && weapon !== 'staff');
+    attackUpper = !lunging && (moveSpeed > 0.8 || (weapon === 'staff' && !aiming && !hold));
+    if (attackUpper) {
+      const off = angleDelta(player.rotation.y, faceYaw);
+      torsoTwistTarget = THREE.MathUtils.clamp(off, -1.1, 1.1);
+      // Only what the torso cannot reach is turned with the feet.
+      yaw += off - torsoTwistTarget;
     } else {
-      yaw = camYaw + Math.PI;
+      torsoTwistTarget = 0;
+      yaw = faceYaw;
     }
-    const done = () => (attackT = -1);
+    const play = (name: string, ts: number, fade: number, cb: () => void) =>
+      attackUpper ? anim.playUpper(name, ts, fade, cb) : anim.playOnce(name, ts, fade, cb);
+    const done = () => {
+      attackT = -1;
+      attackUpper = false;
+      torsoTwistTarget = 0;
+    };
     const accent = MOODS[currentMood].spellColor;
     const lunge = (v: number) => vel.set(Math.sin(yaw) * v, 0, Math.cos(yaw) * v);
 
@@ -1115,7 +1291,9 @@ async function init(): Promise<void> {
       const target = !aiming && locked && dummyDown <= 0 ? dummyChest() : computeAimPoint();
       if (!aiming) {
         // Hip casts are rough: the quick throw scatters most, a charged one a little.
-        const spread = (quick ? 0.07 : 0.025) * target.distanceTo(player.position);
+        // Rougher on the move: about 2x at a jog, 3x at a sprint.
+        const moveK = 1 + moveSpeed / SPEED.jog;
+        const spread = (quick ? 0.06 : 0.02) * moveK * target.distanceTo(player.position);
         target.x += (Math.random() - 0.5) * 2 * spread;
         target.y += (Math.random() - 0.5) * spread;
         target.z += (Math.random() - 0.5) * 2 * spread;
@@ -1124,13 +1302,12 @@ async function init(): Promise<void> {
       playSpellCast(!quick);
       if (!quick) spawnSigilRing(player.position, accent, 0.5, 1.8 + charge, 0.5);
       attackOnHit = () => castSpell(power, quick);
-      if (quick && anim.has('OverhandThrow')) {
-        const ts = 2.6 + Math.random() * 0.7;
-        attackHitAt = 0.62 / ts;
-        anim.playOnce('OverhandThrow', ts, 0.05, done);
+      if (quick) {
+        const qt = weapons.triggerQuickThrow(target, player.position, { has: (n: string) => anim.has(n), playOnce: play }, done);
+        attackHitAt = qt.hitAt;
       } else {
-        attackHitAt = quick ? 0.12 : 0.16;
-        anim.playOnce('Spell_Simple_Shoot', quick ? 1.6 : 1.15, 0.07, done);
+        attackHitAt = 0.16;
+        play('Spell_Simple_Shoot', 1.15, 0.07, done);
       }
     } else if (weapon === 'sword') {
       if (stance && hold) {
@@ -1141,14 +1318,14 @@ async function init(): Promise<void> {
         const dmg = 18 + 16 * charge;
         attackOnHit = () => { slashFx(1.2); meleeHit(dmg, 2.8, true); };
         for (const t of [1.5, 2.6]) pendingHits.push({ t: t / ts, pos: player.position, radius: -2.8, dmg });
-        anim.playOnce(anim.has('Sword_Heavy_Combo') ? 'Sword_Heavy_Combo' : 'Sword_Attack', ts, 0.07, done);
+        play(anim.has('Sword_Heavy_Combo') ? 'Sword_Heavy_Combo' : 'Sword_Attack', ts, 0.07, done);
       } else if (stance) {
         // Guard + tap: lunging thrust.
         playWhoosh(0.8);
         attackHitAt = 0.34;
         lunge(7.5);
         attackOnHit = () => { slashFx(1); meleeHit(40, 3.1, true); };
-        anim.playOnce(anim.has('Sword_Dash') ? 'Sword_Dash' : 'Sword_Attack', 1.1, 0.07, done);
+        play(anim.has('Sword_Dash') ? 'Sword_Dash' : 'Sword_Attack', 1.1, 0.07, done);
       } else if (hold) {
         // Charged cleave; past 60% charge it also cracks the ground.
         playWhoosh(0.6);
@@ -1158,7 +1335,7 @@ async function init(): Promise<void> {
           meleeHit(30 + 40 * charge, 2.8 + 0.6 * charge, true);
           if (charge > 0.6) slam(charge);
         };
-        anim.playOnce('Sword_Attack', 1.25, 0.07, done);
+        play('Sword_Attack', 1.25, 0.07, done);
       } else {
         const comboClips = ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'];
         const chosen = comboClips[swordCombo % 3];
@@ -1167,7 +1344,7 @@ async function init(): Promise<void> {
         attackHitAt = 0.24;
         const dmg = swordCombo === 0 ? 34 : 24;
         attackOnHit = () => { slashFx(0.9); meleeHit(dmg, MELEE_REACH, dmg > 30); };
-        anim.playOnce(anim.has(chosen) ? chosen : 'Sword_Attack', 1.35, 0.06, done);
+        play(anim.has(chosen) ? chosen : 'Sword_Attack', 1.35, 0.06, done);
       }
     } else if (stance && hold) {
       // Guard + hold: shoulder charge.
@@ -1175,12 +1352,12 @@ async function init(): Promise<void> {
       attackHitAt = 0.35;
       lunge(8 + 3 * charge);
       attackOnHit = () => { meleeHit(26 + 30 * charge, 3, true); if (charge > 0.6) slam(charge); };
-      anim.playOnce(anim.has('Shield_Dash') ? 'Shield_Dash' : 'Punch_Cross', 1.3, 0.07, done);
+      play(anim.has('Shield_Dash') ? 'Shield_Dash' : 'Punch_Cross', 1.3, 0.07, done);
     } else if (stance) {
       playWhoosh(1.0);
       attackHitAt = 0.2;
       attackOnHit = () => meleeHit(26, MELEE_REACH, true);
-      anim.playOnce(anim.has('Melee_Hook') ? 'Melee_Hook' : 'Punch_Cross', 1.2, 0.06, done);
+      play(anim.has('Melee_Hook') ? 'Melee_Hook' : 'Punch_Cross', 1.2, 0.06, done);
     } else if (hold) {
       // Charged ki blast from the palm.
       attackHitAt = 0.24;
@@ -1188,12 +1365,10 @@ async function init(): Promise<void> {
       playSpellCast(true);
       spawnSigilRing(player.position, 0xffcf6e, 0.4, 2 + charge, 0.45);
       attackOnHit = () => {
-        const handObj = currentChar === 'vita' ? handV : handM;
-        const from = handObj ? handObj.getWorldPosition(new THREE.Vector3()) : player.position.clone().setY(player.position.y + 1.35);
-        if (from.y < player.position.y + 0.9) from.y = player.position.y + 1.25;
+        const from = weapons.getSpellOrigin('fists', currentChar, player.position, true);
         spawnBolt(from, 20 + 30 * charge, 22, 0xffcf6e, 0.9 + 0.8 * charge, 0.9 + 0.6 * charge);
       };
-      anim.playOnce('Punch_Cross', 1.15, 0.07, done);
+      play('Punch_Cross', 1.15, 0.07, done);
     } else {
       playWhoosh(1.25 + fistCombo * 0.1);
       const fistClips = ['Punch_Jab', 'Punch_Cross', 'Melee_Hook'];
@@ -1202,11 +1377,12 @@ async function init(): Promise<void> {
       attackHitAt = 0.19;
       const dmg = fistCombo === 0 ? 22 : 14;
       attackOnHit = () => meleeHit(dmg, MELEE_REACH, false);
-      anim.playOnce(anim.has(chosen) ? chosen : 'Punch_Jab', 1.55, 0.06, done);
+      play(anim.has(chosen) ? chosen : 'Punch_Jab', 1.55, 0.06, done);
     }
   }
 
   function inputDir(): THREE.Vector3 {
+    if (duel.playerDown) return new THREE.Vector3();
     const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
     const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
     const fx = -Math.sin(camYaw);
@@ -1216,11 +1392,12 @@ async function init(): Promise<void> {
   }
 
   function startDash(): void {
-    if (anim.busy || !grounded || dashT > 0) return;
+    if (duel.playerDown || anim.busy || !grounded || dashT > 0) return;
     const dir = inputDir();
     if (dir.lengthSq() < 0.01) dir.set(Math.sin(yaw), 0, Math.cos(yaw));
     dashDir.copy(dir.normalize());
     dashT = DASH_TIME;
+    tut('roll');
     yaw = Math.atan2(dashDir.x, dashDir.z);
     playWhoosh(1.4);
     anim.playOnce('Roll', 1.4583 / DASH_TIME, 0.06);
@@ -1255,20 +1432,38 @@ async function init(): Promise<void> {
       applyChar(b.dataset.char as CharId);
     };
   });
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-post]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      applyPostQuality(b.dataset.post as PostQuality);
+    };
+  });
+  applyPostQuality(post.getQuality());
 
   addEventListener('keydown', (e) => {
     if (active && ['Space', 'KeyS', 'KeyD', 'KeyA', 'Tab'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
-    if (e.code === 'Space' && grounded && !anim.busy) {
+    if (e.code === 'Space' && grounded && !anim.busy && !duel.playerDown) {
       vy = JUMP_SPEED;
       grounded = false;
     }
     if (e.code === 'Tab') {
       e.preventDefault();
-      locked = !locked && dummyDown <= 0;
+      setTree((treeIdx + 1) % TREES.length);
+      tut('tree');
     }
+    if (e.code === 'KeyE') {
+      const list = TREES[treeIdx].abilities.filter((a) => cycles[treeIdx].has(a));
+      setSpell(list[(list.indexOf(spell) + 1) % list.length]);
+      tut('ability');
+    }
+    if (e.code === 'KeyT') {
+      tutStep = tutStep >= TUTORIAL.length ? 0 : TUTORIAL.length;
+      renderTut();
+    }
+    if (e.code === 'KeyK') helpEl.classList.toggle('open');
     if (e.code === 'KeyQ' && !invOpen) openWheel();
     if (e.code === 'KeyI' || (e.code === 'Escape' && invOpen)) toggleInventory(!invOpen);
     if (e.code === 'Digit1') equip('fists');
@@ -1281,10 +1476,15 @@ async function init(): Promise<void> {
     if (e.code === 'KeyH') {
       applyChar(currentChar === 'vita' ? 'mannequin' : 'vita');
     }
+    if (e.code === 'KeyP') {
+      const order: PostQuality[] = ['off', 'low', 'high'];
+      applyPostQuality(order[(order.indexOf(post.getQuality()) + 1) % order.length]);
+    }
     if (e.code === 'KeyF') {
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.documentElement.requestFullscreen().then(() => tryPointerLock());
     }
+    if (e.code === 'KeyR') physics.reset();
   });
   addEventListener('keyup', (e) => {
     keys.delete(e.code);
@@ -1320,7 +1520,7 @@ async function init(): Promise<void> {
       updateWheel();
       return;
     }
-    if (!active || invOpen || (locked && !aiming && !stance)) return;
+    if (!active || invOpen || (locked && !aiming)) return;
     const sens = aiming ? 0.002 : 0.003;
     camYaw -= dx * sens;
     camPitch = THREE.MathUtils.clamp(camPitch + dy * (sens * 0.85), -0.45, 1.1);
@@ -1333,6 +1533,11 @@ async function init(): Promise<void> {
     }
     if (document.pointerLockElement !== renderer.domElement) tryPointerLock();
     if (wheelOpen || invOpen) return;
+    if (e.button === 1) {
+      e.preventDefault();
+      locked = !locked && dummyDown <= 0;
+      tut('lock');
+    }
     if (e.button === 2) rmbHeld = true;
     else if (e.button === 0) lmbDownAt = performance.now();
   });
@@ -1363,13 +1568,73 @@ async function init(): Promise<void> {
     wheelEl.appendChild(el);
     return el;
   });
-  const loadoutLabel = () => (weapon === 'staff' ? `Staff · ${SPELL_LABEL[spell]}` : WEAPON_LABEL[weapon]);
+  const loadoutLabel = () => `${WEAPON_LABEL[weapon]} · ${TREES[treeIdx].label}: ${SPELL_LABEL[spell]}`;
 
-  function equip(w: Weapon, sp?: SpellId): void {
-    weapon = w;
-    if (sp) spell = sp;
+  const helpEl = document.getElementById('help')!;
+  const tutEl = document.getElementById('tutorial')!;
+  const loadoutEl = document.getElementById('loadout')!;
+  let tutStep = 0;
+  function renderTut(): void {
+    const step = TUTORIAL[tutStep];
+    tutEl.innerHTML = step
+      ? `<span class="tut-n">Tutorial ${tutStep + 1} / ${TUTORIAL.length}</span><div class="tut-text">${step.text}</div><span class="tut-skip"><kbd>T</kbd> skip tutorial</span>`
+      : `<span class="tut-skip"><kbd>T</kbd> replay tutorial · <kbd>K</kbd> all controls</span>`;
+    tutEl.classList.toggle('done', !step);
+  }
+  /** Reports a player action; the tutorial advances when it matches the current step. */
+  function tut(event: string): void {
+    if (TUTORIAL[tutStep]?.on !== event) return;
+    tutStep++;
+    renderTut();
+  }
+  function renderLoadout(): void {
+    const tree = TREES[treeIdx];
+    const col = `#${tree.color.toString(16).padStart(6, '0')}`;
+    const slots = (['fists', 'sword', 'staff'] as Weapon[])
+      .map((w, i) => `<div class="slot${w === weapon ? ' on' : ''}"><kbd>${i + 1}</kbd>${WEAPON_LABEL[w]}</div>`)
+      .join('');
+    const abil = tree.abilities
+      .filter((a) => cycles[treeIdx].has(a))
+      .map((a) => `<div class="slot${a === spell ? ' on' : ''}">${SPELL_LABEL[a]}</div>`)
+      .join('');
+    loadoutEl.innerHTML =
+      `<div class="lo-group"><span class="lo-title">Weapon</span>${slots}</div>` +
+      `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>Tab</kbd> Tree</span><div class="slot on tree">${tree.label}</div></div>` +
+      `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>E</kbd> Ability${weapon === 'staff' ? '' : ' (staff)'}</span>${abil}</div>`;
+  }
+  function refreshInventory(): void {
+    renderLoadout();
     invEl.querySelectorAll<HTMLElement>('[data-weapon]').forEach((b) => b.classList.toggle('active', b.dataset.weapon === weapon));
-    invEl.querySelectorAll<HTMLElement>('[data-spell]').forEach((b) => b.classList.toggle('active', b.dataset.spell === spell));
+    invEl.querySelectorAll<HTMLElement>('[data-spell]').forEach((b) => {
+      const t = Number(b.dataset.tree);
+      const sp = b.dataset.spell as SpellId;
+      b.classList.toggle('active', cycles[t].has(sp));
+      b.classList.toggle('current', t === treeIdx && sp === spell);
+    });
+    invEl.querySelectorAll<HTMLElement>('[data-tree-head]').forEach((h) => h.classList.toggle('current', Number(h.dataset.treeHead) === treeIdx));
+  }
+  function equip(w: Weapon): void {
+    weapon = w;
+    tut(`weapon-${w}`);
+    refreshInventory();
+  }
+  function setSpell(sp: SpellId): void {
+    spell = sp;
+    lastInTree[treeIdx] = sp;
+    refreshInventory();
+  }
+  function setTree(i: number): void {
+    treeIdx = i;
+    const keep = lastInTree[i];
+    setSpell(cycles[i].has(keep) ? keep : TREES[i].abilities.find((a) => cycles[i].has(a))!);
+  }
+  /** Inventory click: add or remove an ability from its tree's E cycle (one always stays). */
+  function toggleAbility(t: number, sp: SpellId): void {
+    if (cycles[t].has(sp)) {
+      if (cycles[t].size > 1) cycles[t].delete(sp);
+    } else cycles[t].add(sp);
+    if (t === treeIdx && !cycles[t].has(spell)) setTree(t);
+    else refreshInventory();
   }
 
   function updateWheel(): void {
@@ -1396,10 +1661,11 @@ async function init(): Promise<void> {
     if (!wheelOpen) return;
     wheelOpen = false;
     wheelEl.classList.remove('open');
-    if (apply && wheelPick >= 0) equip(WHEEL[wheelPick].weapon, WHEEL[wheelPick].spell);
+    if (apply && wheelPick >= 0) equip(WHEEL[wheelPick].weapon);
   }
 
   function toggleInventory(open: boolean): void {
+    if (open) tut('inventory');
     invOpen = open;
     invEl.classList.toggle('open', open);
     closeWheel(false);
@@ -1414,7 +1680,7 @@ async function init(): Promise<void> {
   const WEAPON_NOTE: Record<Weapon, string> = {
     fists: 'Tap: jab, cross, hook. Hold: charged ki blast. Guard: hook, shoulder charge.',
     sword: 'Tap: 3-hit string. Hold: charged cleave. Guard: thrust, heavy string.',
-    staff: 'Tap: quick throw. Hold: charged cast. Right click: aim.',
+    staff: 'Casts the current ability. Tap: quick throw. Hold: charged. Right click: aim.',
   };
   (Object.keys(WEAPON_LABEL) as Weapon[]).forEach((w) => {
     const b = document.createElement('button');
@@ -1423,14 +1689,25 @@ async function init(): Promise<void> {
     b.onclick = () => equip(w);
     invWeapons.appendChild(b);
   });
-  (Object.keys(SPELL_LABEL) as SpellId[]).forEach((sp) => {
-    const b = document.createElement('button');
-    b.dataset.spell = sp;
-    b.innerHTML = `<strong>${SPELL_LABEL[sp]}</strong><span>${SPELL_NOTE[sp]}</span>`;
-    b.onclick = () => equip('staff', sp);
-    invSpells.appendChild(b);
+  TREES.forEach((tree, t) => {
+    const head = document.createElement('h3');
+    head.dataset.treeHead = String(t);
+    head.textContent = tree.label;
+    head.style.setProperty('--tree', `#${tree.color.toString(16).padStart(6, '0')}`);
+    const grid = document.createElement('div');
+    grid.className = 'inv-grid';
+    for (const sp of tree.abilities) {
+      const b = document.createElement('button');
+      b.dataset.spell = sp;
+      b.dataset.tree = String(t);
+      b.innerHTML = `<strong>${SPELL_LABEL[sp]}</strong><span>${SPELL_NOTE[sp]}</span>`;
+      b.onclick = () => toggleAbility(t, sp);
+      grid.appendChild(b);
+    }
+    invSpells.append(head, grid);
   });
   equip(weapon);
+  renderTut();
 
   addEventListener('contextmenu', (e) => e.preventDefault());
   document.getElementById('go')!.onclick = () => {
@@ -1462,7 +1739,7 @@ async function init(): Promise<void> {
     const wasCharging = charging;
     charging = heldMs >= HOLD_MS && !anim.busy && grounded && dashT <= 0;
     if (charging && !wasCharging) {
-      chargeFx = fx.play('charge', { life: 4, follow: true, params: { scale: 0.7 }, place: (h) => { h.position.copy(player.position); h.rotation.y = yaw; } });
+      chargeFx = fx.play('charge', { life: 4, follow: true, params: { scale: 0.35 }, place: (h) => { h.position.copy(player.position); h.rotation.y = yaw; } });
     } else if (!charging && chargeFx) {
       chargeFx.stop();
       chargeFx = null;
@@ -1480,15 +1757,17 @@ async function init(): Promise<void> {
     const dist = toDummy.length();
     const targetYaw = Math.atan2(toDummy.x, toDummy.z);
     if (locked && dist > 30) locked = false;
+    if (stance && !locked && dist < 9 && dummyDown <= 0) locked = true;
 
     const attacking = attackT >= 0;
+    const rooted = attacking && !attackUpper;
     if (dashT > 0) {
       dashT -= dt;
       const k = Math.max(0.25, dashT / DASH_TIME);
       vel.copy(dashDir).multiplyScalar(DASH_SPEED * k);
       if (dashT <= 0) anim.endOneShot(0.15);
     } else {
-      const top = attacking
+      const top = rooted
         ? 0
         : crouch
           ? SPEED.crouch
@@ -1501,7 +1780,7 @@ async function init(): Promise<void> {
                 : SPEED.jog;
       const want = dir.clone().multiplyScalar(top);
       const reversing = moving && vel.lengthSq() > 1 && want.dot(vel) < 0;
-      let rate = !moving || attacking ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
+      let rate = !moving || rooted ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
       if (!grounded) rate *= AIR_CONTROL;
       const dv = want.sub(vel);
       const maxStep = rate * dt;
@@ -1510,6 +1789,7 @@ async function init(): Promise<void> {
     }
     player.position.addScaledVector(vel, dt);
     sanctuary.collide(player.position);
+    physics.resolvePlayerCollision(player.position, 0.42);
 
     // Keep bodies from overlapping
     const sepX = player.position.x - dummy.position.x;
@@ -1549,51 +1829,51 @@ async function init(): Promise<void> {
     let wantYaw = yaw;
     if (dashT > 0) wantYaw = Math.atan2(dashDir.x, dashDir.z);
     else if (framed || (charging && !locked)) wantYaw = camYaw + Math.PI;
-    else if (locked && (attacking || !sprintHeld)) wantYaw = targetYaw;
-    else if (attacking) wantYaw = yaw;
+    else if (locked && (rooted || !sprintHeld)) wantYaw = targetYaw;
+    else if (rooted) wantYaw = yaw;
     else if (speed > 0.3) wantYaw = Math.atan2(vel.x, vel.z);
     const d = angleDelta(yaw, wantYaw);
     yaw += THREE.MathUtils.clamp(d, -TURN_RATE * dt, TURN_RATE * dt);
 
-    const wantWarp = (framed || (locked && !sprintHeld)) && grounded && dashT <= 0 && !attacking && speed > 0.25;
+    const wantWarp = (framed || (locked && !sprintHeld)) && grounded && dashT <= 0 && !rooted && speed > 0.25;
     let locoDir = 1;
     let targetWarp = 0;
     if (wantWarp) {
       const travelYaw = Math.atan2(vel.x, vel.z);
       const moveAngle = angleDelta(yaw, travelYaw);
-      if (Math.abs(moveAngle) > Math.PI * 0.6) {
+      // Hysteresis: a sideways strafe sits right at the forward/backward boundary, and flipping
+      // there swings the hips ~170 degrees every time the angle wobbles.
+      const abs = Math.abs(moveAngle);
+      if (abs > Math.PI * 0.62) warpBack = true;
+      else if (abs < Math.PI * 0.42) warpBack = false;
+      if (warpBack) {
         locoDir = -1;
-        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.15, 1.15);
+        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.2, 1.2);
       } else {
-        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.15, 1.15);
+        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.2, 1.2);
       }
-    }
-    warpYaw = THREE.MathUtils.damp(warpYaw, targetWarp, 12, dt);
+    } else warpBack = false;
+    // Rate-limited so the hips never whip round in a frame or two.
+    const warpStep = THREE.MathUtils.damp(warpYaw, targetWarp, 10, dt) - warpYaw;
+    warpYaw += THREE.MathUtils.clamp(warpStep, -4.5 * dt, 4.5 * dt);
     player.rotation.y = yaw + warpYaw;
+    torsoTwist = THREE.MathUtils.damp(torsoTwist, attackUpper ? torsoTwistTarget : 0, 16, dt);
+    // Guard is held on the upper body while the legs keep moving.
+    const guardClip = weapon === 'sword' && anim.has('Sword_Block') ? 'Sword_Block' : anim.has('Idle_Shield_Loop') ? 'Idle_Shield_Loop' : null;
+    anim.setUpperLoop(stance && !attacking && dashT <= 0 && grounded && speed >= 0.25 ? guardClip : null);
 
     // Locomotion
     const walkCut = (SPEED.walk + SPEED.jog) * 0.5;
     const jogCut = (SPEED.jog + SPEED.sprint) * 0.5;
     if (!grounded) anim.setLoco('Jump_Loop', 1, 0.12);
     else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? locoDir * THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
-    else if (speed < 0.25) anim.setLoco(
-        aiming
-          ? 'Spell_Simple_Idle_Loop'
-          : stance && weapon === 'sword' && anim.has('Sword_Block')
-            ? 'Sword_Block'
-            : stance && anim.has('Idle_Shield_Loop')
-              ? 'Idle_Shield_Loop'
-              : weapon === 'sword'
-                ? 'Sword_Idle'
-                : 'Idle_Loop'
-      );
+    else if (speed < 0.25) anim.setLoco(weapons.getIdleClip(weapon, aiming, stance, anim));
     else if (speed < walkCut) anim.setLoco('Walk_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.walk, 0.55, 1.4));
     else if (speed < jogCut) anim.setLoco('Jog_Fwd_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.jog, 0.7, 1.3));
     else anim.setLoco('Sprint_Loop', THREE.MathUtils.clamp(speed / clipSpeed.sprint, 0.75, 1.25));
 
     // Weapon visibility
-    swordM.visible = swordV.visible = weapon === 'sword';
-    staffM.visible = staffV.visible = weapon === 'staff';
+    weapons.setVisible(weapon);
 
     // Attack resolution
     if (attackT >= 0) {
@@ -1615,22 +1895,26 @@ async function init(): Promise<void> {
         slashFx(1.2);
         playWhoosh(0.7);
         meleeHit(h.dmg, -h.radius, true);
-      } else if (Math.hypot(dummy.position.x - h.pos.x, dummy.position.z - h.pos.z) < h.radius) hitDummy(h.dmg, h.dmg >= 26);
+      } else {
+        physics.impulseAt(h.pos, h.radius * 1.15, Math.max(4, h.dmg * 0.22), { up: 0.5 });
+        if (Math.hypot(dummy.position.x - h.pos.x, dummy.position.z - h.pos.z) < h.radius) hitDummy(h.dmg, h.dmg >= 26, h.pos);
+      }
     }
 
     // Beam: tracks the reticle and ticks damage along its length
     if (beamT >= 0) {
       beamT += dt;
-      const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
-      tipObj.getWorldPosition(beamOrigin);
-      if (beamOrigin.y < player.position.y + 0.9) beamOrigin.y = player.position.y + 1.25;
+      beamOrigin.copy(weapons.getSpellOrigin(weapon, currentChar, player.position));
       beamDir.lerp(tmp.copy(frameAim).sub(beamOrigin).normalize(), Math.min(1, 10 * dt)).normalize();
       beamTick -= dt;
       if (beamT > 0.4 && beamT < 2.0 && beamTick <= 0) {
         beamTick = 0.25;
+        const beamEnd = beamOrigin.clone().addScaledVector(beamDir, 11.5);
+        const propHit = physics.hitSegment(beamOrigin, beamEnd, 4.5 * beamPower, 1.5);
+        if (propHit) impactAt(propHit, MOODS[currentMood].spellColor, 0.7);
         const rel = dummyChest().sub(beamOrigin);
         const along = rel.dot(beamDir);
-        if (along > 0 && along < 11.5 && rel.addScaledVector(beamDir, -along).length() < 0.9) hitDummy(7 * beamPower, false);
+        if (along > 0 && along < 11.5 && rel.addScaledVector(beamDir, -along).length() < 0.9) hitDummy(7 * beamPower, false, beamOrigin);
       }
       if (beamT > 2.5) beamT = -1;
     }
@@ -1638,6 +1922,7 @@ async function init(): Promise<void> {
     // Update bolts & VFX rings
     for (let i = bolts.length - 1; i >= 0; i--) {
       const b = bolts[i];
+      const prev = b.mesh.position.clone();
       b.mesh.position.addScaledVector(b.vel, dt);
       b.tail.push(b.mesh.position);
       b.life -= dt;
@@ -1647,10 +1932,17 @@ async function init(): Promise<void> {
         p.y >= dummy.position.y &&
         p.y <= dummy.position.y + 1.9 &&
         Math.hypot(p.x - dummy.position.x, p.z - dummy.position.z) < 0.6;
-      const hitGround = p.y <= heightAt(p.x, p.z) + 0.14;
-      if (hitDummyNow) hitDummy(b.dmg, b.dmg >= 26);
-      else if (hitGround) impactAt(p, b.color, 0.8);
-      if (hitDummyNow || hitGround || b.life <= 0) {
+      const hitProp = !hitDummyNow ? physics.hitSegment(prev, p, Math.max(3.5, b.dmg * 0.25), 1.65) : null;
+      const hitGround = !hitDummyNow && !hitProp && p.y <= heightAt(p.x, p.z) + 0.14;
+      if (hitDummyNow) hitDummy(b.dmg, b.dmg >= 26, prev);
+      else if (hitProp) {
+        playHit(b.dmg >= 26);
+        impactAt(hitProp, b.color, 0.7);
+      } else if (hitGround) {
+        impactAt(p, b.color, 0.5);
+        physics.impulseAt(p, 2.2, Math.max(3.0, b.dmg * 0.2), { dir: b.vel.clone().normalize() });
+      }
+      if (hitDummyNow || hitProp || hitGround || b.life <= 0) {
         disposeTree(b.mesh);
         disposeTree(b.tail.mesh);
         bolts.splice(i, 1);
@@ -1675,19 +1967,16 @@ async function init(): Promise<void> {
       }
     }
 
-    // Dummy respawn
-    if (dummyDown > 0) {
-      dummyDown -= dt;
-      if (dummyDown <= 0) {
-        dummyHp = 100;
-        hpFill.style.width = '100%';
-        dummyAnim.endOneShot(0.3);
-      }
+    if (active) duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
+    if (physics.isTargetRagdoll() && duel.hp > 0) {
+      physics.resetTargetRagdoll(duel.root.position.clone(), duel.root.rotation.y);
     }
+    dummyDown = duel.down ? 1 : 0;
+    if (dummyDown > 0 && locked) locked = false;
 
     // Camera
     aimBlend = THREE.MathUtils.damp(aimBlend, aiming ? 1 : stance ? 0.4 : 0, 12, dt);
-    if (locked && !framed) {
+    if (locked && !aiming) {
       camYaw += angleDelta(camYaw, targetYaw + Math.PI) * Math.min(1, 6 * dt);
       camPitch = THREE.MathUtils.damp(camPitch, 0.28, 5, dt);
     }
@@ -1734,36 +2023,49 @@ async function init(): Promise<void> {
       reticle.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
       reticle.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
     } else reticle.style.display = 'none';
+    if (speed > 1) tut('move');
+    if (stance) tut('guard');
     const camWord = aiming ? 'Aiming' : stance ? 'Guard stance' : locked ? 'Locked on' : 'Free';
     const weaponLabel = loadoutLabel();
     const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
-    statusEl.textContent = `${MOODS[currentMood].label} · ${camWord} · ${weaponLabel} · ${speed.toFixed(1)} m/s${plNote}`;
+    const ps = physics.stats();
+    statusEl.textContent = `${MOODS[currentMood].label} · ${camWord} · ${weaponLabel} · ${speed.toFixed(1)} m/s · phys ${ps.stepMs.toFixed(2)}ms (${ps.debris}/${ps.debrisMax})${plNote}`;
 
-    // Update animations
+    // Update animations & Rapier physics
     anim.mixer.update(dt);
-    dummyAnim.mixer.update(dt);
+    physics.step(dt);
 
     // Counter-twist spine for orientation-warped strafing
-    if (Math.abs(warpYaw) > 1e-3 && spineBones.length) {
+    const spineYaw = torsoTwist - warpYaw;
+    if (Math.abs(spineYaw) > 1e-3 && spineBones.length) {
       player.updateMatrixWorld(true);
       const weights = [0.4, 0.35, 0.25];
       const worldUp = new THREE.Vector3(0, 1, 0);
       for (let i = 0; i < spineBones.length; i++) {
-        applyWorldDelta(spineBones[i], new THREE.Quaternion().setFromAxisAngle(worldUp, -warpYaw * (weights[i] ?? 0.25)));
+        applyWorldDelta(spineBones[i], new THREE.Quaternion().setFromAxisAngle(worldUp, spineYaw * (weights[i] ?? 0.25)));
       }
     }
 
-    // Raise right arm toward aim target while aiming Staff
-    if (aimBlend > 0.02 && weapon === 'staff' && upperArmR && forearmR && handRBone && dashT <= 0) {
-      player.updateMatrixWorld(true);
-      const shoulderPos = upperArmR.getWorldPosition(new THREE.Vector3());
-      const curArmDir = handRBone.getWorldPosition(new THREE.Vector3()).sub(shoulderPos).normalize();
-      const aimDir = frameAim.clone().sub(shoulderPos).normalize();
-      if (curArmDir.lengthSq() > 1e-4 && aimDir.lengthSq() > 1e-4) {
-        const fullDelta = new THREE.Quaternion().setFromUnitVectors(curArmDir, aimDir);
-        applyWorldDelta(upperArmR, new THREE.Quaternion().slerp(fullDelta, aimBlend * 0.85));
-      }
-    }
+    // Upper-body weapon poses (staff upright idle/aim/charge/quick-throw, sword & fists guard/charge)
+    const poseInput: WeaponPoseInput = {
+      dt,
+      elapsed,
+      weapon,
+      char: currentChar,
+      aiming,
+      stance,
+      charging,
+      chargeK,
+      aimBlend,
+      speed,
+      grounded,
+      dashing: dashT > 0,
+      attacking,
+      aimPoint: frameAim,
+      playerPos: player.position,
+      playerYaw: yaw,
+    };
+    weapons.applyPose(poseInput);
 
     // 2-bone leg IK foot locking on terrain
     if (footLocks.length) {
@@ -1790,6 +2092,31 @@ async function init(): Promise<void> {
     if (currentChar === 'vita') {
       retargeter.apply();
     }
+    weapons.postRetarget(poseInput);
+
+    const swordRoot = weapons.getSwordRoot(currentChar);
+    if (swordRoot && weapon === 'sword' && attackT >= 0) {
+      swordRoot.updateWorldMatrix(true, true);
+      let len = bladeLen[currentChar];
+      if (len === undefined) {
+        // Blade length along the sword's local +Y, measured once from its meshes.
+        const inv = swordRoot.matrixWorld.clone().invert();
+        const box = new THREE.Box3();
+        swordRoot.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.geometry.computeBoundingBox();
+          box.union(m.geometry.boundingBox!.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld)));
+        });
+        len = bladeLen[currentChar] = box.max.y;
+      }
+      bladeBase.set(0, len * 0.3, 0).applyMatrix4(swordRoot.matrixWorld);
+      bladeTip.set(0, len * Math.min(1.25, 0.9 + 0.1 * bladeTrailBoost), 0).applyMatrix4(swordRoot.matrixWorld);
+      bladeTrail.update(dt, MOODS[currentMood].spellColor, bladeBase, bladeTip);
+    } else {
+      bladeTrail.update(dt, MOODS[currentMood].spellColor);
+      bladeTrailBoost = 1;
+    }
   }
 
   renderer.setAnimationLoop(() => {
@@ -1802,7 +2129,9 @@ async function init(): Promise<void> {
       fx.update(scaled);
       sanctuary.update(scaled);
     }
-    sanctuary.render(renderer, scene, camera);
+    sanctuary.prepass(renderer, scene, camera);
+    post.updateLightShafts(skyU.uLightDir.value);
+    post.render();
   });
 }
 
@@ -1810,6 +2139,7 @@ function resize(): void {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  post.setSize(innerWidth, innerHeight);
 }
 addEventListener('resize', resize);
 resize();
