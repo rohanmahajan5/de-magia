@@ -110,6 +110,6 @@ export function makeGrass(o: GrassOpts): THREE.Mesh {
         #include <colorspace_fragment>
       }`,
   }));
-  m.frustumCulled = false; m.userData.noShadow = true;
+  m.frustumCulled = false; m.userData.noShadow = true; m.userData.ownsMaterial = true;
   return m;
 }

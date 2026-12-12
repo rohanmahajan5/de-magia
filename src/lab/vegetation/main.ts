@@ -28,6 +28,17 @@ let needShadow = 0; let buildToken = 0;
 
 function setPalette(id: string) { state.palette = id; env.setPalette(id); needShadow = 2; }
 
+/** Free an exhibit's GPU buffers. Model materials are cached and reused across exhibits, so only per-exhibit ones go. */
+function disposeTree(o: THREE.Object3D) {
+  o.traverse((c) => {
+    const m = c as THREE.Mesh; if (!m.isMesh) return;
+    m.geometry.dispose();
+    if (m.userData.ownsMaterial) (m.material as THREE.Material).dispose();
+    (m.userData.atlas as THREE.WebGLRenderTarget | undefined)?.dispose();
+    if ((m as unknown as THREE.InstancedMesh).isInstancedMesh) (m as unknown as THREE.InstancedMesh).dispose();
+  });
+}
+
 async function show(id: string, keepPalette = false) {
   const ex = exhibits.find((e) => e.id === id) ?? exhibits[0];
   state.exhibit = ex.id; const token = ++buildToken;
@@ -38,8 +49,8 @@ async function show(id: string, keepPalette = false) {
   const g = new THREE.Group();
   const ctx: Ctx = { root: g, renderer, env, density: state.density };
   await ex.build(ctx);
-  if (token !== buildToken) return;
-  scene.remove(root); root = g; scene.add(root);
+  if (token !== buildToken) { disposeTree(g); return; }
+  scene.remove(root); disposeTree(root); root = g; scene.add(root);
   camera.position.set(ex.cam[0], ex.cam[1], ex.cam[2]); controls.target.set(ex.cam[3], ex.cam[4], ex.cam[5]); controls.update();
   needShadow = 3;
   history.replaceState(null, '', `#ex=${ex.id}&pal=${state.palette}${document.body.classList.contains('noui') ? '&ui=0' : ''}`);

@@ -75,6 +75,6 @@ export function impostorField(imp: Impostor, places: { x: number; z: number; s: 
         #include <colorspace_fragment>
       }`,
   }));
-  m.frustumCulled = false;
+  m.frustumCulled = false; m.userData.ownsMaterial = true; m.userData.atlas = imp.atlas;
   return m;
 }
