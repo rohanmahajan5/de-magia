@@ -96,7 +96,7 @@ function playOnce(name: string, fade = 0.1): void {
 
 interface Dummy { root: THREE.Object3D; home: THREE.Vector3; mixer: THREE.AnimationMixer; clips: Map<string, THREE.AnimationAction>; hp: number; max: number; down: number; bar: HTMLElement; mats: THREE.MeshStandardMaterial[]; flash: number }
 const dummies: Dummy[] = [];
-const DUMMY_AT: [number, number][] = [[0, 6], [-2.6, 8.5], [2.8, 9.5]];
+const DUMMY_AT: [number, number][] = [[0, 3.5], [-2.6, 8.5], [2.8, 9.5]];
 
 // ───────────────────────── timeline (sim-time, so captures can be stepped deterministically) ─────────────────────────
 let now = 0;
