@@ -513,36 +513,42 @@ function renderInspector(): void {
   `;
 }
 
-function restoreFocus(wasTab: boolean, wasVariant: boolean): void {
-  if (wasTab) {
+function getKeyboardFocusZone(): 'tab' | 'variant' | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.matches(':focus-visible')) return null;
+  if (classTabsEl.contains(active)) return 'tab';
+  if (variantListEl.contains(active)) return 'variant';
+  return null;
+}
+
+function restoreFocus(zone: 'tab' | 'variant' | null): void {
+  if (zone === 'tab') {
     classTabsEl.querySelector<HTMLButtonElement>('.class-tab.active')?.focus();
-  } else if (wasVariant) {
+  } else if (zone === 'variant') {
     variantListEl.querySelector<HTMLButtonElement>('.variant-btn.active')?.focus();
   }
 }
 
 function selectBlueprint(id: WeaponClassId): void {
-  const wasTab = classTabsEl.contains(document.activeElement);
-  const wasVariant = variantListEl.contains(document.activeElement);
+  const focusZone = getKeyboardFocusZone();
   activeBlueprint = getBlueprint(id);
   activeVariant = activeBlueprint.variants[0];
   renderClassTabs();
   renderVariantList();
   renderInspector();
-  restoreFocus(wasTab, wasVariant);
+  restoreFocus(focusZone);
   void loadVariantModel(activeVariant);
 }
 
 function selectVariant(id: string): void {
-  const wasTab = classTabsEl.contains(document.activeElement);
-  const wasVariant = variantListEl.contains(document.activeElement);
+  const focusZone = getKeyboardFocusZone();
   const found = getVariant(id);
   activeBlueprint = found.blueprint;
   activeVariant = found.variant;
   renderClassTabs();
   renderVariantList();
   renderInspector();
-  restoreFocus(wasTab, wasVariant);
+  restoreFocus(focusZone);
   void loadVariantModel(activeVariant);
 }
 
