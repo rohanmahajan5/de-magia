@@ -1488,6 +1488,7 @@ async function init(): Promise<void> {
       applyMood(order[(order.indexOf(currentMood) + 1) % order.length]);
     }
     if (e.code === 'KeyH') {
+      if (e.shiftKey) shiftDownAt = 0; // Shift+H is not a roll tap
       applyChar(CHAR_ORDER[(CHAR_ORDER.indexOf(currentChar) + (e.shiftKey ? CHAR_ORDER.length - 1 : 1)) % CHAR_ORDER.length]);
     }
     if (e.code === 'KeyP') {
