@@ -98,7 +98,7 @@ export class SpellfistAI {
         } else if (this.plan === 'parry' && impact <= me.T.parryWindow * 0.78) {
           me.throwBlock(threat.lane);
           this.plan = 'none';
-        } else if (this.plan === 'block' && impact <= me.T.blockActiveMs * 0.85) {
+        } else if (this.plan === 'block' && impact > me.T.parryWindow + 15 && impact <= me.T.blockActiveMs * 0.85) {
           me.throwBlock(threat.lane);
           this.plan = 'none';
         } else if (this.plan === 'clash' && impact <= me.T.lightStartup * me.telegraph + 60) {

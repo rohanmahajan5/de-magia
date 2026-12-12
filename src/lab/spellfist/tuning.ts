@@ -197,7 +197,7 @@ export const AI_LEVELS: AiLevel[] = [
   {
     id: 'novice',
     label: 'Novice',
-    react: 390,
+    react: 160,
     block: 0.36,
     parry: 0.04,
     clash: 0.06,
@@ -209,7 +209,7 @@ export const AI_LEVELS: AiLevel[] = [
   {
     id: 'duelist',
     label: 'Duelist',
-    react: 265,
+    react: 135,
     block: 0.56,
     parry: 0.14,
     clash: 0.12,
@@ -221,7 +221,7 @@ export const AI_LEVELS: AiLevel[] = [
   {
     id: 'master',
     label: 'Master',
-    react: 195,
+    react: 105,
     block: 0.72,
     parry: 0.26,
     clash: 0.16,
