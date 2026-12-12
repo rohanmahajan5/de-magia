@@ -6,4 +6,12 @@ export default defineConfig({
     port: 5173,
     allowedHosts: true,
   },
+  build: {
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        styles: 'lab/styles/index.html',
+      },
+    },
+  },
 });
