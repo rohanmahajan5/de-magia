@@ -413,6 +413,11 @@ export class Duelist {
     return this.root.position;
   }
 
+  /** Copy the fighter's pose onto the skin; call after physics so ragdoll motion is included. */
+  syncSkin(): void {
+    if (this.srcPose && this.skin) retarget(this.srcPose, this.skin.pose);
+  }
+
   chest(): THREE.Vector3 {
     return new THREE.Vector3(this.root.position.x, this.root.position.y + 1.2, this.root.position.z);
   }
@@ -700,7 +705,6 @@ export class Duelist {
       const w = [0.4, 0.35, 0.25];
       for (let i = 0; i < this.spine.length; i++) twist(this.spine[i], -this.warp * (w[i] ?? 0.25));
     }
-    if (this.srcPose && this.skin) retarget(this.srcPose, this.skin.pose);
 
     this.updateHud(dist, f);
   }

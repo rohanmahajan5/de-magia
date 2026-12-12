@@ -2058,6 +2058,7 @@ async function init(): Promise<void> {
     // Update animations & Rapier physics
     anim.mixer.update(dt);
     physics.step(dt);
+    duel.syncSkin();
 
     // Counter-twist spine for orientation-warped strafing
     const spineYaw = torsoTwist - warpYaw;
