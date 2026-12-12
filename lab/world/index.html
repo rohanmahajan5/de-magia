@@ -26,6 +26,12 @@
         <button data-char="mannequin">Mannequin</button>
         <a class="sw-hub" href="/lab/">All Labs</a>
       </div>
+      <div class="sw-row">
+        <span class="sw-label">Post</span>
+        <button data-post="off">Off</button>
+        <button data-post="low" class="active">Low</button>
+        <button data-post="high">High</button>
+      </div>
     </div>
 
     <div id="charge"></div>
@@ -35,11 +41,13 @@
         <h2>Inventory <span>press I to close</span></h2>
         <h3>Weapons</h3>
         <div id="inv-weapons" class="inv-grid"></div>
-        <h3>Spells (staff)</h3>
-        <div id="inv-spells" class="inv-grid"></div>
+        <h3>Abilities: click to add or remove from each tree's E cycle</h3>
+        <div id="inv-spells"></div>
       </div>
     </div>
 
+    <div id="tutorial"></div>
+    <div id="loadout"></div>
     <div id="help">
       <h2>Controls</h2>
       <div><kbd>W A S D</kbd> Move · <kbd>Mouse</kbd> Look</div>
@@ -50,8 +58,11 @@
       <div><kbd>RMB</kbd> hold: aim spell / melee guard stance</div>
       <div><kbd>RMB</kbd>+<kbd>LMB</kbd> aimed cast / stance attacks</div>
       <div><kbd>Q</kbd> hold: combat wheel (slow motion)</div>
-      <div><kbd>I</kbd> Inventory · <kbd>Tab</kbd> Lock on / off</div>
-      <div><kbd>M</kbd> Mood · <kbd>H</kbd> Hero · <kbd>F</kbd> Fullscreen</div>
+      <div><kbd>E</kbd> Next ability · <kbd>Tab</kbd> Next tree</div>
+      <div><kbd>I</kbd> Inventory · <kbd>MMB</kbd> Lock on / off</div>
+      <div><kbd>M</kbd> Mood · <kbd>H</kbd> Hero · <kbd>P</kbd> Post · <kbd>R</kbd> Rebuild · <kbd>F</kbd> Fullscreen</div>
+      <div><kbd>1</kbd> Fists · <kbd>2</kbd> Sword · <kbd>3</kbd> Staff</div>
+      <div><kbd>T</kbd> Tutorial · <kbd>K</kbd> Hide this</div>
     </div>
 
     <div id="start"><button id="go">Enter Unified World</button></div>
