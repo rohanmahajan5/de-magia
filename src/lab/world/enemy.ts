@@ -426,6 +426,7 @@ export class Duelist {
     this.chain = 0;
     this.vel.set(0, 0, 0);
     if (on) {
+      if (!this.down) this.enter('idle');
       this.hud.guard.style.display = 'none';
       for (const b of this.bolts) {
         disposeTree(b.head);

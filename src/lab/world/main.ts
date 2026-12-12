@@ -1893,6 +1893,7 @@ async function init(): Promise<void> {
       return;
     }
     duelMode.updateIdle(dt, locked, weapon !== 'staff', yaw, active);
+    if (duelMode.active) return;
 
     aiming = false; // casting has no aim mode: the reticle is the aim, right click cycles spells
     stance = rmbHeld && weapon !== 'staff';
