@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia · Render style gallery</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #f2efe6; font: 14px/1.45 "Inter", "Segoe UI", system-ui, sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+      .hud { position: fixed; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+      .hud > * { pointer-events: auto; }
+      #title { top: 18px; left: 22px; max-width: 420px; }
+      #title h1 { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.8; }
+      #title h2 { margin: 0 0 6px; font: 600 28px/1.1 Georgia, "Times New Roman", serif; }
+      #title p { margin: 0; opacity: 0.92; }
+      #tech { top: 18px; right: 22px; width: 300px; background: rgba(10, 12, 18, 0.55); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; padding: 12px 14px; text-shadow: none; }
+      #tech h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.7; }
+      #tech ul { margin: 0; padding-left: 16px; }
+      #tech li { margin: 2px 0; }
+      #bar { bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; text-shadow: none; }
+      button { font-size: 13px; font-weight: 600; font-family: inherit; color: #f2efe6; background: rgba(10, 12, 18, 0.6); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px; padding: 10px 16px; cursor: pointer; backdrop-filter: blur(8px); }
+      button:hover { border-color: rgba(255, 255, 255, 0.6); }
+      button.on { background: #f2efe6; color: #12141a; border-color: #f2efe6; }
+      button kbd { font-family: inherit; opacity: 0.55; margin-right: 6px; }
+      #poses { bottom: 20px; left: 22px; display: flex; gap: 6px; text-shadow: none; }
+      #poses button { padding: 8px 12px; font-weight: 500; }
+      #hint { bottom: 24px; right: 22px; opacity: 0.7; font-size: 12px; }
+      #loading { inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+      body.bare .hud { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div class="hud" id="loading">Loading assets…</div>
+    <div class="hud" id="title"><h1>De Magia · render style gallery</h1><h2 id="style-name"></h2><p id="style-desc"></p></div>
+    <div class="hud" id="tech"><h3>Reusable techniques</h3><ul id="style-tech"></ul></div>
+    <div class="hud" id="poses"></div>
+    <div class="hud" id="bar"></div>
+    <div class="hud" id="hint">Drag to orbit · scroll to zoom · right-drag to pan</div>
+    <script type="module" src="/src/lab/styles/main.ts"></script>
+  </body>
+</html>

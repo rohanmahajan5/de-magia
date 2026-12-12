@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia · Audio Lab</title>
+    <link rel="stylesheet" href="/src/lab/audio/style.css" />
+  </head>
+  <body>
+    <header id="topbar">
+      <div class="brand"><strong>De Magia</strong> · Audio Lab</div>
+      <label>Playback
+        <select id="backend">
+          <option value="webaudio">Web Audio (three.js)</option>
+          <option value="howler">Howler.js</option>
+        </select>
+      </label>
+      <label>Room reverb
+        <select id="reverb">
+          <option value="none">None (dry)</option>
+          <option value="hall">Hall</option>
+          <option value="temple">Temple</option>
+          <option value="cave">Cave</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="variation" checked /> Pitch + variant randomisation</label>
+      <label>SFX <input type="range" id="vol-sfx" min="0" max="1" step="0.01" value="0.9" /></label>
+      <label>Ambience <input type="range" id="vol-amb" min="0" max="1" step="0.01" value="0.6" /></label>
+      <label>Music <input type="range" id="vol-music" min="0" max="1" step="0.01" value="0.5" /></label>
+      <button id="stop-all">Stop all</button>
+    </header>
+    <main>
+      <nav id="cats"></nav>
+      <section id="list"></section>
+      <section id="view">
+        <div id="canvas-host"></div>
+        <div id="hud"></div>
+        <div id="now"></div>
+        <canvas id="scope" width="900" height="110"></canvas>
+        <div id="gate"><div><strong>Click to enable audio</strong><span>Browsers block sound until the first click. Headphones recommended for the 3D demos.</span></div></div>
+      </section>
+      <aside id="detail"></aside>
+    </main>
+    <script type="module" src="/src/lab/audio/main.ts"></script>
+  </body>
+</html>

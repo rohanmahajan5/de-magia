@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: particle systems</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #10141c; color: #e8ecf4; font: 13px/1.4 system-ui, sans-serif; }
+      #app { display: grid; grid-template-columns: 300px 1fr; height: 100%; }
+      #side { padding: 14px; overflow-y: auto; background: #171c27; border-right: 1px solid #2a3142; }
+      #side h1 { font-size: 15px; margin: 0 0 2px; }
+      #side h2 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a94ab; margin: 16px 0 6px; }
+      #side p { margin: 4px 0; color: #aab3c7; }
+      .row { display: flex; flex-wrap: wrap; gap: 5px; }
+      .col button { display: block; width: 100%; text-align: left; margin-bottom: 4px; }
+      button { background: #232a3a; color: #e8ecf4; border: 1px solid #343d52; border-radius: 5px; padding: 5px 9px; font: inherit; cursor: pointer; }
+      button:hover:not(:disabled) { border-color: #6f86c4; }
+      button.on { background: #3b5bdb; border-color: #5c7cfa; }
+      button:disabled { opacity: 0.35; cursor: default; }
+      #viewport { position: relative; min-width: 0; }
+      canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #stats { position: absolute; left: 12px; top: 10px; z-index: 2; white-space: pre; padding: 6px 9px; border-radius: 5px; background: rgba(10, 14, 22, 0.72); font: 12px/1.45 ui-monospace, monospace; pointer-events: none; }
+      #note { color: #ffd08a; min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="side">
+        <h1>Particle systems lab</h1>
+        <p>Same seven effects built with each technique. Drag to orbit, wheel to zoom, right-drag to pan.</p>
+        <h2>Technique</h2>
+        <div id="techs" class="col"></div>
+        <p id="blurb"></p>
+        <p id="note"></p>
+        <h2>Effect</h2>
+        <div id="effects" class="row"></div>
+        <h2>Palette</h2>
+        <div id="palettes" class="row"></div>
+        <h2>Particle count</h2>
+        <div id="mults" class="row"></div>
+        <h2>Backdrop</h2>
+        <div id="envs" class="row"></div>
+        <h2>View</h2>
+        <div id="toggles" class="row"></div>
+        <p style="margin-top: 16px">Findings and licences: <code>lab/particles/NOTES.md</code></p>
+      </div>
+      <div id="viewport"><div id="stats"></div></div>
+    </div>
+    <script type="module" src="/src/lab/particles/main.ts"></script>
+  </body>
+</html>

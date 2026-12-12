@@ -1,0 +1,1821 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { loadHeightfield } from '../terrain/heightfield';
+import { loadTextureArray, makeTerrainMaterial, terrainGlobals, type LayerDef } from '../terrain/terrainMaterial';
+import { inhouse } from '../vegetation/assets';
+import { makeGrass } from '../vegetation/grass';
+import { leafKinds, palettes, shared as vegShared } from '../vegetation/env';
+import { createSkyDome } from '../sky/skyDome';
+import { createCloudCards } from '../sky/assetClouds';
+import { createFlakes } from '../sky/weather';
+import { U as skyU } from '../sky/shared';
+import { renameUal2Clip } from '../animsets/retarget';
+import { Retargeter } from '../styles/retarget';
+import { FxRunner, type FxHandle } from './fx';
+import { applyParams, makeOrb } from '../vfx/effects/util';
+import { Ribbon } from '../vfx/core/trail';
+import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
+
+// Movement & combat tuning
+const SPEED = { crouch: 1.5, walk: 2.0, jog: 4.4, sprint: 7.2 };
+const ACCEL = 16;
+const BRAKE = 11;
+const REVERSE_ACCEL = 9;
+const AIR_CONTROL = 0.25;
+const TURN_RATE = 10;
+const GRAVITY = 22;
+const JUMP_SPEED = 7.4;
+const DASH_SPEED = 9.5;
+const DASH_TIME = 0.55;
+const TAP_MS = 180;
+const MELEE_REACH = 2.4;
+
+type Weapon = 'fists' | 'sword' | 'staff';
+type SpellId = 'bolt' | 'beam' | 'lightning' | 'phalanx' | 'sigil' | 'ward';
+const HOLD_MS = 190;
+const CHARGE_MS = 1300;
+const WEAPON_LABEL: Record<Weapon, string> = { fists: 'Fists', sword: 'Sword', staff: 'Staff' };
+const SPELL_LABEL: Record<SpellId, string> = {
+  bolt: 'Bolt',
+  beam: 'Beam',
+  lightning: 'Lightning',
+  phalanx: 'Spectral Blades',
+  sigil: 'Sigil Trap',
+  ward: 'Ward',
+};
+const SPELL_NOTE: Record<SpellId, string> = {
+  bolt: 'Fast projectile',
+  beam: 'Sustained ray that tracks your aim',
+  lightning: 'Strike at the reticle',
+  phalanx: 'Five blades that fall on the target',
+  sigil: 'Ground seal that detonates after 3 s',
+  ward: 'Glyph shield around you',
+};
+const WHEEL: { label: string; weapon: Weapon; spell?: SpellId }[] = [
+  { label: 'Sword', weapon: 'sword' },
+  { label: 'Bolt', weapon: 'staff', spell: 'bolt' },
+  { label: 'Beam', weapon: 'staff', spell: 'beam' },
+  { label: 'Lightning', weapon: 'staff', spell: 'lightning' },
+  { label: 'Fists', weapon: 'fists' },
+  { label: 'Blades', weapon: 'staff', spell: 'phalanx' },
+  { label: 'Sigil', weapon: 'staff', spell: 'sigil' },
+  { label: 'Ward', weapon: 'staff', spell: 'ward' },
+];
+type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
+type CharId = 'vita' | 'mannequin';
+
+const view = document.getElementById('view')!;
+const statusEl = document.getElementById('status')!;
+const reticle = document.getElementById('reticle')!;
+const aimReticle = document.getElementById('aim-reticle')!;
+const hpFill = document.getElementById('target-hp-fill')!;
+const startEl = document.getElementById('start')!;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xbbe2f6, 0.004);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.15, 6500);
+
+const hemi = new THREE.HemisphereLight(0xd8f0ff, 0x6fae4a, 1.45);
+const sun = new THREE.DirectionalLight(0xfff5dc, 2.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -24;
+sun.shadow.camera.right = sun.shadow.camera.top = 24;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 90;
+sun.shadow.bias = -0.0004;
+scene.add(hemi, sun, sun.target);
+
+// Sky + 6-way Blender cloud cards + ambient flakes (petals / golden leaves / glowing motes)
+const sky = createSkyDome();
+scene.add(sky.mesh);
+const clouds = createCloudCards();
+scene.add(clouds.group);
+const flakes = createFlakes(2400);
+scene.add(flakes.mesh);
+
+// Simple Web Audio combat & spell SFX (unlocked on first click)
+let audioCtx: AudioContext | null = null;
+function ensureAudio(): AudioContext | null {
+  if (!audioCtx) {
+    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (Ctor) audioCtx = new Ctor();
+  }
+  if (audioCtx?.state === 'suspended') void audioCtx.resume();
+  return audioCtx;
+}
+function playWhoosh(pitch = 1): void {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const dur = 0.16;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / d.length) * Math.PI);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.frequency.setValueAtTime(520 * pitch, ctx.currentTime);
+  f.frequency.exponentialRampToValueAtTime(160 * pitch, ctx.currentTime + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.18, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start();
+}
+function playSpellCast(charged = false): void {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = charged ? 'triangle' : 'sine';
+  osc.frequency.setValueAtTime(charged ? 640 : 520, t);
+  osc.frequency.exponentialRampToValueAtTime(charged ? 1280 : 880, t + 0.14);
+  g.gain.setValueAtTime(0.14, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + 0.25);
+}
+function playHit(heavy = false): void {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(heavy ? 150 : 210, t);
+  osc.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+  g.gain.setValueAtTime(heavy ? 0.26 : 0.16, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + 0.16);
+}
+
+// Moods unifying Sky, Clouds, Flakes, Lighting, Vegetation Palette, Terrain Paint, and Spell Accent
+interface MoodConfig {
+  label: string;
+  vegPalette: keyof typeof palettes;
+  terrainPaint: number;
+  zenith: string;
+  mid: string;
+  horizon: string;
+  ground: string;
+  sunTint: string;
+  sunTintAmt: number;
+  sunElev: number;
+  sunAzim: number;
+  sunColor: string;
+  lightColor: string;
+  lightIntensity: number;
+  ambSky: string;
+  ambGround: string;
+  ambIntensity: number;
+  fogColor: string;
+  fogDensity: number;
+  cloudLit: string;
+  cloudShade: string;
+  cloudToon: number;
+  stars: number;
+  nebula: number;
+  flakeType: number;
+  flakeColA: string;
+  flakeColB: string;
+  spellColor: number;
+  spellEmissive: number;
+  exposure: number;
+}
+
+const MOODS: Record<MoodId, MoodConfig> = {
+  teyvat: {
+    label: 'Teyvat Day',
+    vegPalette: 'meadow',
+    terrainPaint: 0.9,
+    zenith: '#1f64d6',
+    mid: '#4aa0ef',
+    horizon: '#b8e8fa',
+    ground: '#8ab8d4',
+    sunTint: '#fff2cc',
+    sunTintAmt: 0.3,
+    sunElev: 50,
+    sunAzim: 38,
+    sunColor: '#fff6e0',
+    lightColor: '#fff4dc',
+    lightIntensity: 2.8,
+    ambSky: '#a8d2ff',
+    ambGround: '#6ea64c',
+    ambIntensity: 1.4,
+    fogColor: '#bfe6f8',
+    fogDensity: 0.0038,
+    cloudLit: '#ffffff',
+    cloudShade: '#9dbef0',
+    cloudToon: 0.6,
+    stars: 0,
+    nebula: 0,
+    flakeType: 0, // sakura petals
+    flakeColA: '#ffd8ea',
+    flakeColB: '#fff6fa',
+    spellColor: 0x76d4ff,
+    spellEmissive: 0x3ba8ff,
+    exposure: 1.05,
+  },
+  erdtree: {
+    label: 'Erdtree Gold',
+    vegPalette: 'altus',
+    terrainPaint: 0.35,
+    zenith: '#3e5e96',
+    mid: '#c69e52',
+    horizon: '#ffe7a6',
+    ground: '#a88a50',
+    sunTint: '#ffbe66',
+    sunTintAmt: 0.9,
+    sunElev: 22,
+    sunAzim: -48,
+    sunColor: '#ffe099',
+    lightColor: '#ffd485',
+    lightIntensity: 3.1,
+    ambSky: '#ffd996',
+    ambGround: '#7a6332',
+    ambIntensity: 1.15,
+    fogColor: '#ebd08a',
+    fogDensity: 0.0052,
+    cloudLit: '#ffefc8',
+    cloudShade: '#b88f64',
+    cloudToon: 0.2,
+    stars: 0,
+    nebula: 0,
+    flakeType: 1, // golden leaves
+    flakeColA: '#ffd466',
+    flakeColB: '#fff0aa',
+    spellColor: 0xffdf78,
+    spellEmissive: 0xffaa2b,
+    exposure: 1.08,
+  },
+  glintstone: {
+    label: 'Glintstone Night',
+    vegPalette: 'dusk',
+    terrainPaint: 0.3,
+    zenith: '#0a1442',
+    mid: '#1b3178',
+    horizon: '#4a68b4',
+    ground: '#1e2c58',
+    sunTint: '#5d7fe0',
+    sunTintAmt: 0.2,
+    sunElev: -18,
+    sunAzim: 140,
+    sunColor: '#a8c8ff',
+    lightColor: '#9fc4ff',
+    lightIntensity: 1.65,
+    ambSky: '#4f73d0',
+    ambGround: '#243054',
+    ambIntensity: 1.05,
+    fogColor: '#293e78',
+    fogDensity: 0.0058,
+    cloudLit: '#8aa4e6',
+    cloudShade: '#1c295c',
+    cloudToon: 0.25,
+    stars: 1.0,
+    nebula: 0.55,
+    flakeType: 3, // glowing motes
+    flakeColA: '#78d2ff',
+    flakeColB: '#c8a8ff',
+    spellColor: 0x62c4ff,
+    spellEmissive: 0x3b7bff,
+    exposure: 1.15,
+  },
+};
+
+let currentMood: MoodId = 'teyvat';
+let currentChar: CharId = 'vita';
+
+const sunVec = new THREE.Vector3(0.45, 0.78, 0.42).normalize();
+
+let fxRunner: FxRunner | null = null;
+const MOOD_FX: Record<MoodId, { style: FxStyle; body: number }> = {
+  teyvat: { style: 'radiant', body: 0.9 },
+  erdtree: { style: 'radiant', body: 0.75 },
+  glintstone: { style: 'glintstone', body: 0.3 },
+};
+
+function applyMood(id: MoodId): void {
+  currentMood = id;
+  if (fxRunner) {
+    fxRunner.style = MOOD_FX[id].style;
+    fxRunner.setBody(MOOD_FX[id].body);
+  }
+  const m = MOODS[id];
+  const el = THREE.MathUtils.degToRad(m.sunElev);
+  const az = THREE.MathUtils.degToRad(m.sunAzim);
+  sunVec.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+  const moonVec = new THREE.Vector3(-0.35, 0.58, -0.73).normalize();
+  const lightDir = m.sunElev > 2 ? sunVec : moonVec;
+
+  skyU.uSunDir.value.copy(sunVec);
+  skyU.uMoonDir.value.copy(moonVec);
+  skyU.uLightDir.value.copy(lightDir);
+  skyU.uLightColor.value.set(m.lightColor);
+  skyU.uFogColor.value.set(m.fogColor);
+  skyU.uFogSunColor.value.set(m.sunTint);
+
+  sky.uniforms.uZenith.value.set(m.zenith);
+  sky.uniforms.uMid.value.set(m.mid);
+  sky.uniforms.uHorizon.value.set(m.horizon);
+  sky.uniforms.uGround.value.set(m.ground);
+  sky.uniforms.uSunTint.value.set(m.sunTint);
+  sky.uniforms.uSunTintAmt.value = m.sunTintAmt;
+  sky.uniforms.uSunColor.value.set(m.sunColor);
+  sky.uniforms.uSunGlow.value = 0.65;
+  sky.uniforms.uMoonColor.value.set('#e2ecff');
+  sky.uniforms.uMoonSize.value = 0.045;
+  sky.uniforms.uMoonGlow.value = m.stars > 0 ? 0.45 : 0.1;
+  sky.uniforms.uStars.value = m.stars;
+  sky.uniforms.uNebula.value = m.nebula;
+  sky.uniforms.uNebulaA.value.set('#4a3aa0');
+  sky.uniforms.uNebulaB.value.set('#4c9ad8');
+  sky.uniforms.uCloudLit.value.set(m.cloudLit);
+  sky.uniforms.uCloudShade.value.set(m.cloudShade);
+  sky.uniforms.uCloudToon.value = m.cloudToon;
+
+  clouds.uniforms.uLit.value.set(m.cloudLit);
+  clouds.uniforms.uShade.value.set(m.cloudShade);
+  clouds.uniforms.uHaze.value.set(m.fogColor);
+  clouds.uniforms.uSunColor.value.set(m.sunColor);
+  clouds.uniforms.uCover.value = 0.55;
+  clouds.uniforms.uToon.value = m.cloudToon;
+
+  flakes.uniforms.uType.value = m.flakeType;
+  flakes.uniforms.uAmount.value = 0.55;
+  flakes.uniforms.uWind.value.set(2.8, 0, 1.4);
+  flakes.uniforms.uColA.value.set(m.flakeColA);
+  flakes.uniforms.uColB.value.set(m.flakeColB);
+  flakes.mat.blending = m.flakeType === 3 ? THREE.AdditiveBlending : THREE.NormalBlending;
+
+  sun.color.set(m.lightColor);
+  sun.intensity = m.lightIntensity;
+  hemi.color.set(m.ambSky);
+  hemi.groundColor.set(m.ambGround);
+  hemi.intensity = m.ambIntensity;
+  const fog = scene.fog as THREE.FogExp2;
+  fog.color.set(m.fogColor);
+  fog.density = m.fogDensity;
+  renderer.toneMappingExposure = m.exposure;
+
+  // Sync vegetation shared palette uniforms
+  const p = palettes[m.vegPalette] ?? palettes.meadow;
+  vegShared.uSkyTop.value.setHex(p.skyTop);
+  vegShared.uSkyHorizon.value.setHex(p.skyHorizon);
+  vegShared.uFogColor.value.set(m.fogColor);
+  vegShared.uFogDensity.value = m.fogDensity;
+  vegShared.uSunColor.value.set(m.lightColor);
+  vegShared.uSunDir.value.copy(lightDir);
+  vegShared.uShadowTint.value.setHex(p.shadowTint);
+  vegShared.uShadowStrength.value = p.shadowStrength * 0.4;
+  vegShared.uGroundA.value.setHex(p.groundA);
+  vegShared.uGroundB.value.setHex(p.groundB);
+  vegShared.uGrassTipA.value.setHex(p.grassTipA);
+  vegShared.uGrassTipB.value.setHex(p.grassTipB);
+  vegShared.uGustTint.value.setHex(p.gust);
+  vegShared.uBark.value.setHex(p.bark);
+  for (const k of Object.keys(leafKinds)) {
+    const c = p.kinds[k];
+    const lk = leafKinds[k];
+    lk.shadow.value.setHex(c[0]);
+    lk.mid.value.setHex(c[1]);
+    lk.light.value.setHex(c[2]);
+    lk.emissive.value.setHex(c[3] ?? 0);
+  }
+  terrainGlobals.uPaint.value = m.terrainPaint;
+
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-mood]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mood === id);
+  });
+}
+
+// Reusable Animator
+class Animator {
+  mixer: THREE.AnimationMixer;
+  private actions = new Map<string, THREE.AnimationAction>();
+  private loco?: THREE.AnimationAction;
+  private oneShot?: THREE.AnimationAction;
+  private onDone?: () => void;
+
+  constructor(root: THREE.Object3D, clips: THREE.AnimationClip[]) {
+    this.mixer = new THREE.AnimationMixer(root);
+    for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+    this.mixer.addEventListener('finished', (e) => {
+      if (e.action !== this.oneShot) return;
+      const done = this.onDone;
+      this.endOneShot(0.18);
+      done?.();
+    });
+  }
+
+  get busy(): boolean {
+    return !!this.oneShot;
+  }
+
+  has(name: string): boolean {
+    return this.actions.has(name);
+  }
+
+  setLoco(name: string, timeScale = 1, fade = 0.2): void {
+    const next = this.actions.get(name) ?? this.actions.get('Idle_Loop');
+    if (!next) return;
+    next.timeScale = timeScale;
+    if (next === this.loco) return;
+    next.reset().setEffectiveWeight(1).play();
+    if (this.oneShot) next.setEffectiveWeight(0);
+    else if (this.loco) this.loco.crossFadeTo(next, fade, false);
+    const prev = this.loco;
+    this.loco = next;
+    if (this.oneShot && prev) prev.stop();
+  }
+
+  playOnce(name: string, timeScale = 1, fade = 0.08, onDone?: () => void): void {
+    const next = this.actions.get(name);
+    if (!next) {
+      onDone?.();
+      return;
+    }
+    const prev = this.oneShot ?? this.loco;
+    next.reset();
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+    next.timeScale = timeScale;
+    next.setEffectiveWeight(1).play();
+    if (prev && prev !== next) prev.crossFadeTo(next, fade, false);
+    this.oneShot = next;
+    this.onDone = onDone;
+  }
+
+  endOneShot(fade = 0.18): void {
+    if (!this.oneShot) return;
+    const o = this.oneShot;
+    this.oneShot = undefined;
+    this.onDone = undefined;
+    if (this.loco) {
+      this.loco.reset().setEffectiveWeight(1).play();
+      o.crossFadeTo(this.loco, fade, false);
+    } else o.fadeOut(fade);
+  }
+}
+
+const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+function applyWorldDelta(bone: THREE.Bone, worldDelta: THREE.Quaternion): void {
+  const parentQuat = new THREE.Quaternion();
+  bone.parent!.getWorldQuaternion(parentQuat);
+  const boneWorld = new THREE.Quaternion();
+  bone.getWorldQuaternion(boneWorld);
+  boneWorld.premultiply(worldDelta);
+  bone.quaternion.copy(parentQuat.invert().multiply(boneWorld));
+  bone.updateMatrixWorld(true);
+}
+
+function solveTwoBoneIK(thigh: THREE.Bone, shin: THREE.Bone, foot: THREE.Bone, target: THREE.Vector3): void {
+  const a = thigh.getWorldPosition(new THREE.Vector3());
+  const b = shin.getWorldPosition(new THREE.Vector3());
+  const c = foot.getWorldPosition(new THREE.Vector3());
+  const ab = b.clone().sub(a);
+  const bc = c.clone().sub(b);
+  const l1 = ab.length();
+  const l2 = bc.length();
+  if (l1 < 1e-4 || l2 < 1e-4) return;
+  const at = target.clone().sub(a);
+  const d = THREE.MathUtils.clamp(at.length(), Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.005);
+  const axis = new THREE.Vector3().crossVectors(ab, bc);
+  if (axis.lengthSq() < 1e-6) return;
+  axis.normalize();
+  const curKnee = Math.acos(THREE.MathUtils.clamp(ab.clone().normalize().dot(bc.clone().normalize()), -1, 1));
+  const wantKnee = Math.PI - Math.acos(THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
+  applyWorldDelta(shin, new THREE.Quaternion().setFromAxisAngle(axis, wantKnee - curKnee));
+  const curDir = foot.getWorldPosition(new THREE.Vector3()).sub(a).normalize();
+  const wantDir = at.normalize();
+  applyWorldDelta(thigh, new THREE.Quaternion().setFromUnitVectors(curDir, wantDir));
+}
+
+function measureClipSpeed(root: THREE.Object3D, clip: THREE.AnimationClip, footL: THREE.Bone, footR: THREE.Bone): number {
+  const m = new THREE.AnimationMixer(root);
+  const act = m.clipAction(clip);
+  act.reset().setEffectiveWeight(1).play();
+  const N = 32;
+  const stepDt = clip.duration / N;
+  const pL: THREE.Vector3[] = [];
+  const pR: THREE.Vector3[] = [];
+  let minY = Infinity;
+  for (let i = 0; i < N; i++) {
+    m.setTime(i * stepDt);
+    root.updateMatrixWorld(true);
+    const l = footL.getWorldPosition(new THREE.Vector3());
+    const r = footR.getWorldPosition(new THREE.Vector3());
+    pL.push(l);
+    pR.push(r);
+    if (l.y < minY) minY = l.y;
+    if (r.y < minY) minY = r.y;
+  }
+  act.stop();
+  m.uncacheRoot(root);
+  const speeds: number[] = [];
+  for (const pts of [pL, pR]) {
+    for (let i = 1; i < N; i++) {
+      if (pts[i].y < minY + 0.05 && pts[i - 1].y < minY + 0.05) {
+        const dz = pts[i - 1].z - pts[i].z;
+        if (dz > 0.002) speeds.push(dz / stepDt);
+      }
+    }
+  }
+  if (!speeds.length) return 0;
+  speeds.sort((x, y) => x - y);
+  return speeds[Math.floor(speeds.length / 2)];
+}
+
+// Shader-driven spell VFX helpers (bolts, expanding ground sigils, hit shockwaves)
+interface Bolt {
+  mesh: THREE.Object3D;
+  tail: Ribbon;
+  vel: THREE.Vector3;
+  life: number;
+  dmg: number;
+  color: number;
+}
+interface RingFx {
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  startScale: number;
+  endScale: number;
+}
+const bolts: Bolt[] = [];
+const rings: RingFx[] = [];
+
+const boltHaloGeo = new THREE.SphereGeometry(0.28, 16, 12);
+const ringGeo = new THREE.RingGeometry(0.65, 1.0, 48);
+ringGeo.rotateX(-Math.PI / 2);
+
+function spawnSigilRing(pos: THREE.Vector3, color: number, startScale = 0.4, endScale = 2.8, maxAge = 0.55): void {
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(ringGeo, mat);
+  mesh.position.copy(pos);
+  mesh.position.y += 0.06;
+  mesh.scale.setScalar(startScale);
+  scene.add(mesh);
+  rings.push({ mesh, age: 0, maxAge, startScale, endScale });
+}
+
+function spawnImpactBurst(pos: THREE.Vector3, color: number): void {
+  spawnSigilRing(pos, color, 0.25, 2.2, 0.35);
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(boltHaloGeo, mat);
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  rings.push({ mesh, age: 0, maxAge: 0.28, startScale: 0.5, endScale: 4.2 });
+}
+
+async function init(): Promise<void> {
+  const loader = new GLTFLoader();
+  const TEX = [
+    'grass_ground',
+    'aerial_grass_rock',
+    'rock_face_03',
+    'mossy_rock',
+    'coast_sand_01',
+    'forest_leaves_04',
+    'rocky_trail',
+    'rock_boulder_dry',
+    'cliff_side',
+  ] as const;
+  const L = (name: (typeof TEX)[number], tile: number, tint: THREE.ColorRepresentation): LayerDef => ({
+    tex: TEX.indexOf(name),
+    tile,
+    tint,
+  });
+
+  // Load Terrain, Animations (UAL 1 + UAL 2), Vita VRM, and In-house Blender Props in parallel
+  const [hf, diffArr, norArr, g1, g2, vitaGltf, gateGltf, swordGltf, staffGltf] = await Promise.all([
+    loadHeightfield('/terrain/height/meadow'),
+    loadTextureArray(TEX.map((t) => `/terrain/tex/${t}_diff.jpg`), 512, true, 4),
+    loadTextureArray(TEX.map((t) => `/terrain/tex/${t}_nor.jpg`), 512, false, 4),
+    loader.loadAsync('/models/AnimationLibrary_Godot_Standard.gltf'),
+    loader.loadAsync('/animsets/ual2/UAL2_Standard.glb'),
+    loader.loadAsync('/styles/character/vita.glb'),
+    loader.loadAsync('/inhouse/gate.glb'),
+    loader.loadAsync('/inhouse/sword.glb'),
+    loader.loadAsync('/inhouse/staff.glb'),
+  ]);
+
+  const fx = await FxRunner.create(scene, camera);
+  fxRunner = fx;
+  // One permanent light follows the newest bolt, so casting never changes the light count
+  // (adding or removing a light makes three.js recompile every lit material).
+  const boltLight = new THREE.PointLight(0xffffff, 0, 9);
+  scene.add(boltLight);
+
+  terrainGlobals.uDiff.value = diffArr;
+  terrainGlobals.uNor.value = norArr;
+
+  const terrainMat = makeTerrainMaterial({
+    mode: 'splat',
+    splat: hf.splat,
+    size: hf.meta.size,
+    layers: [
+      L('grass_ground', 14, '#7cc64a'),
+      L('aerial_grass_rock', 18, '#a6d458'),
+      L('rocky_trail', 10, '#d8c59e'),
+      L('forest_leaves_04', 12, '#6c9c44'),
+    ],
+    cliff: L('cliff_side', 14, '#9e9788'),
+    cliffRange: [0.18, 0.42],
+  });
+  const terrainMesh = new THREE.Mesh(hf.geometry, terrainMat);
+  terrainMesh.receiveShadow = true;
+  scene.add(terrainMesh);
+
+  // Pick a clean combat clearing center on the meadow
+  const originX = 0;
+  const originZ = 0;
+  const heightAt = (x: number, z: number) => hf.heightAt(x, z);
+
+  // Place Blender Moon Gate framing the north edge of the clearing
+  const gate = gateGltf.scene;
+  gate.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  gate.scale.setScalar(1.35);
+  gate.position.set(originX, heightAt(originX, originZ + 17) - 0.15, originZ + 17);
+  scene.add(gate);
+
+  // Load & scatter Blender Vegetation (trees, wisteria, bushes, flowers) around the clearing
+  const [puffyA, puffyB, erdTree, wisteria, bushA, flowerStar] = await Promise.all([
+    inhouse('tree_puffy_a'),
+    inhouse('tree_puffy_b'),
+    inhouse('tree_erd', { leafKind: 'erd', glowTint: 0xffdf80, glow: 0.7 }),
+    inhouse('vine_wisteria', { leafKind: 'blossom' }),
+    inhouse('bush_a'),
+    inhouse('flower_star'),
+  ]);
+
+  const treeSpots: [number, number, THREE.Group, number, number][] = [
+    [-16, 12, puffyA, 1.35, 0.4],
+    [17, 13, puffyB, 1.4, 2.1],
+    [-21, -4, puffyB, 1.5, 1.2],
+    [22, -6, puffyA, 1.45, 3.8],
+    [0, 29, erdTree, 1.9, 0.6],
+    [-12, 23, wisteria, 1.25, 1.5],
+    [13, 24, wisteria, 1.2, 4.2],
+    [-15, -16, puffyA, 1.3, 5.1],
+    [15, -18, puffyB, 1.35, 2.7],
+    [-28, 18, erdTree, 1.5, 0.9],
+    [28, 16, puffyA, 1.6, 3.3],
+    [-8, -24, bushA, 1.5, 0.2],
+    [11, -12, bushA, 1.4, 1.9],
+    [-11, 8, bushA, 1.3, 4.1],
+    [12, 6, bushA, 1.35, 2.4],
+    [-9, 14, flowerStar, 1.6, 0.5],
+    [9, 14, flowerStar, 1.6, 1.8],
+    [-10, -6, flowerStar, 1.5, 3.1],
+    [10, -5, flowerStar, 1.5, 4.4],
+  ];
+  for (const [x, z, proto, s, rot] of treeSpots) {
+    const inst = proto.clone(true);
+    inst.position.set(x, heightAt(x, z) - 0.1, z);
+    inst.scale.setScalar(s);
+    inst.rotation.y = rot;
+    scene.add(inst);
+  }
+
+  // Instanced wind-blown grass snapped to the real terrain heightfield, carving a 9.5m combat clearing
+  const grass = makeGrass({
+    count: 32000,
+    radius: 52,
+    height: [0.32, 0.72],
+    width: [0.055, 0.095],
+    centreBias: 0.72,
+    mask: (x, z) => {
+      const r = Math.hypot(x - originX, z - (originZ + 3));
+      if (r < 9.5) return 0;
+      if (r < 13.5) return (r - 9.5) / 4;
+      return 1;
+    },
+  });
+  const gOff = grass.geometry.getAttribute('aOffset') as THREE.InstancedBufferAttribute;
+  for (let i = 0; i < gOff.count; i++) {
+    const gx = gOff.getX(i);
+    const gz = gOff.getZ(i);
+    gOff.setY(i, heightAt(gx, gz));
+  }
+  gOff.needsUpdate = true;
+  scene.add(grass);
+
+  // Merge UAL 1 + UAL 2 clips onto the same rig
+  const allClips: THREE.AnimationClip[] = [...g1.animations];
+  const clipNames = new Set(allClips.map((c) => c.name));
+  for (const c of g2.animations) {
+    if (!clipNames.has(c.name)) {
+      allClips.push(renameUal2Clip(c));
+      clipNames.add(c.name);
+    }
+  }
+
+  const prep = (o: THREE.Object3D) =>
+    o.traverse((n) => {
+      const m = n as THREE.Mesh;
+      if (m.isMesh) {
+        m.castShadow = true;
+        m.frustumCulled = false;
+      }
+    });
+
+  // Player root + UAL mannequin (drives physics, IK, and Retargeter source) + Vita VRM
+  const body = g1.scene;
+  prep(body);
+  const player = new THREE.Group();
+  player.position.set(originX, heightAt(originX, originZ), originZ);
+  player.add(body);
+  scene.add(player);
+
+  const vita = vitaGltf.scene;
+  prep(vita);
+  // VRoid models face -Z; rotate inside wrapper so wrapper faces +Z like the UAL source skeleton
+  vita.rotation.y = Math.PI;
+  const vitaHolder = new THREE.Group();
+  vitaHolder.add(vita);
+  player.add(vitaHolder);
+
+  const refClip = allClips.find((c) => c.name === 'A_TPose') ?? allClips[0];
+  const retargeter = new Retargeter(body, vitaHolder, refClip);
+
+  const anim = new Animator(body, allClips);
+  const vel = new THREE.Vector3();
+  let yaw = 0;
+  let vy = 0;
+  let grounded = true;
+  let dashT = 0;
+  const dashDir = new THREE.Vector3();
+  let attackT = -1;
+  let attackHitAt = 0;
+  let attackOnHit: (() => void) | null = null;
+  let attackResolved = true;
+  let swordCombo = 0;
+  let fistCombo = 0;
+  let lastAttackAt = 0;
+
+  // Attach Blender-authored Sword & Staff to BOTH mannequin right hand and Vita right hand
+  const prepWeapon = (src: THREE.Object3D, scale: number, rx: number, ry: number, rz: number, py: number) => {
+    const g = src.clone(true);
+    prep(g);
+    g.scale.setScalar(scale);
+    g.rotation.set(rx, ry, rz);
+    g.position.set(0, py, 0.03);
+    return g;
+  };
+  const swordM = prepWeapon(swordGltf.scene, 0.9, Math.PI / 2, 0, 0, 0.08);
+  const swordV = prepWeapon(swordGltf.scene, 0.85, Math.PI / 2, 0, 0, 0.06);
+  const staffM = prepWeapon(staffGltf.scene, 0.85, Math.PI / 2, 0, 0, 0.08);
+  const staffV = prepWeapon(staffGltf.scene, 0.82, Math.PI / 2, 0, 0, 0.06);
+  const staffTipM = new THREE.Object3D();
+  staffTipM.position.set(0, 1.35, 0);
+  staffM.add(staffTipM);
+  const staffTipV = new THREE.Object3D();
+  staffTipV.position.set(0, 1.35, 0);
+  staffV.add(staffTipV);
+
+  const bones = new Map<string, THREE.Bone>();
+  let handM: THREE.Object3D | undefined;
+  body.traverse((n) => {
+    if ((n as THREE.Bone).isBone) bones.set(n.name, n as THREE.Bone);
+    if (/hand\.?R$/i.test(n.name)) handM = n;
+  });
+  let handV: THREE.Object3D | undefined;
+  vita.traverse((n) => {
+    if (n.name === 'J_Bip_R_Hand') handV = n;
+  });
+  handM?.add(swordM, staffM);
+  handV?.add(swordV, staffV);
+
+  const spineBones = ['DEF-spine.001', 'DEF-spine.002', 'DEF-spine.003']
+    .map((n) => bones.get(n) ?? bones.get(n.replace('.', '')))
+    .filter((b): b is THREE.Bone => !!b);
+  const upperArmR = bones.get('DEF-upper_arm.R') ?? bones.get('DEF-upper_armR');
+  const forearmR = bones.get('DEF-forearm.R') ?? bones.get('DEF-forearmR');
+  const handRBone = bones.get('DEF-hand.R') ?? bones.get('DEF-handR');
+
+  function applyChar(id: CharId): void {
+    currentChar = id;
+    const useVita = id === 'vita';
+    body.traverse((n) => {
+      if ((n as THREE.Mesh).isMesh) n.visible = !useVita;
+    });
+    vitaHolder.visible = useVita;
+    document.querySelectorAll<HTMLButtonElement>('#switcher button[data-char]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.char === id);
+    });
+  }
+
+  // Measure stance-foot speeds
+  const clipByName = new Map(allClips.map((c) => [c.name, c]));
+  const footL = bones.get('DEF-foot.L') ?? bones.get('DEF-footL');
+  const footR = bones.get('DEF-foot.R') ?? bones.get('DEF-footR');
+  const clipSpeed = { crouch: SPEED.crouch, walk: SPEED.walk, jog: SPEED.jog, sprint: SPEED.sprint };
+  if (footL && footR) {
+    const mC = clipByName.get('Crouch_Fwd_Loop') ? measureClipSpeed(body, clipByName.get('Crouch_Fwd_Loop')!, footL, footR) : 0;
+    const mW = clipByName.get('Walk_Loop') ? measureClipSpeed(body, clipByName.get('Walk_Loop')!, footL, footR) : 0;
+    const mJ = clipByName.get('Jog_Fwd_Loop') ? measureClipSpeed(body, clipByName.get('Jog_Fwd_Loop')!, footL, footR) : 0;
+    const mS = clipByName.get('Sprint_Loop') ? measureClipSpeed(body, clipByName.get('Sprint_Loop')!, footL, footR) : 0;
+    if (mC > 0.3) clipSpeed.crouch = mC;
+    if (mW > 0.3) clipSpeed.walk = mW;
+    if (mJ > 0.5) clipSpeed.jog = Math.max(mJ, clipSpeed.walk * 1.2);
+    if (mS > 1.0) clipSpeed.sprint = Math.max(mS, clipSpeed.jog * 1.25);
+  }
+
+  // Foot locks
+  interface FootLock {
+    thigh: THREE.Bone;
+    shin: THREE.Bone;
+    foot: THREE.Bone;
+    groundY: number;
+    locked: boolean;
+    weight: number;
+    lockPos: THREE.Vector3;
+  }
+  const footLocks: FootLock[] = [];
+  for (const s of ['L', 'R'] as const) {
+    const thigh = bones.get(`DEF-thigh.${s}`) ?? bones.get(`DEF-thigh${s}`);
+    const shin = bones.get(`DEF-shin.${s}`) ?? bones.get(`DEF-shin${s}`);
+    const foot = bones.get(`DEF-foot.${s}`) ?? bones.get(`DEF-foot${s}`);
+    if (thigh && shin && foot) {
+      body.updateMatrixWorld(true);
+      const localFootY = foot.getWorldPosition(new THREE.Vector3()).y - player.position.y;
+      footLocks.push({ thigh, shin, foot, groundY: localFootY, locked: false, weight: 0, lockPos: new THREE.Vector3() });
+    }
+  }
+
+  // Target sparring dummy on the meadow
+  const dummyBody = SkeletonUtils.clone(body);
+  dummyBody.traverse((n) => {
+    const m = n as THREE.Mesh;
+    if (m.isMesh) {
+      m.visible = true;
+      m.material = new THREE.MeshStandardMaterial({ color: 0xb85c48, roughness: 0.72 });
+    }
+  });
+  const dummy = new THREE.Group();
+  dummy.add(dummyBody);
+  const dummyHit = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.48, 0.48, 1.85, 12),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  dummyHit.position.y = 0.92;
+  dummy.add(dummyHit);
+  const dx0 = originX;
+  const dz0 = originZ + 7.5;
+  dummy.position.set(dx0, heightAt(dx0, dz0), dz0);
+  dummy.rotation.y = Math.PI;
+  scene.add(dummy);
+  const dummyAnim = new Animator(dummyBody, allClips);
+  dummyAnim.setLoco('Idle_Loop');
+  let dummyHp = 100;
+  let dummyDown = 0;
+
+  const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
+  function impactAt(pos: THREE.Vector3, color: number, scale = 1): void {
+    const at = pos.clone();
+    fx.play('impact', { life: 0.9, pool: 4, params: { color: hex(color), scale }, place: (h) => h.position.set(at.x, at.y - 1.5, at.z) });
+  }
+
+  function hitDummy(dmg: number, heavy = false): void {
+    if (dummyDown > 0) return;
+    playHit(heavy);
+    impactAt(new THREE.Vector3(dummy.position.x, dummy.position.y + 1.15, dummy.position.z), MOODS[currentMood].spellColor, heavy ? 1.2 : 0.8);
+    dummyHp = Math.max(0, dummyHp - dmg);
+    hpFill.style.width = `${dummyHp}%`;
+    if (dummyHp <= 0) {
+      dummyDown = 4;
+      dummyAnim.playOnce('Death01', 1, 0.1);
+      if (locked) locked = false;
+    } else dummyAnim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
+  }
+
+  // Input & combat state
+  const keys = new Set<string>();
+  let camYaw = Math.PI;
+  let camPitch = 0.14;
+  let locked = false;
+  let weapon: Weapon = 'sword';
+  let shiftDownAt = 0;
+  let sprintHeld = false;
+  let active = false;
+  let aiming = false;
+  let stance = false;
+  let rmbHeld = false;
+  let lmbDownAt = -1;
+  let charging = false;
+  let chargeFx: FxHandle | null = null;
+  let spell: SpellId = 'bolt';
+  let sigilTurn = 0;
+  let wheelOpen = false;
+  let wheelPick = -1;
+  let invOpen = false;
+  let timeScale = 1;
+  const wheelVec = new THREE.Vector2();
+  let beamT = -1;
+  let beamPower = 1;
+  let beamTick = 0;
+  const beamOrigin = new THREE.Vector3();
+  const beamDir = new THREE.Vector3(0, 0, 1);
+  const pendingHits: { t: number; pos: THREE.Vector3; radius: number; dmg: number }[] = [];
+  let aimBlend = 0;
+  let landDip = 0;
+  let warpYaw = 0;
+  let pointerLockBlocked = false;
+  let lastMouseX: number | null = null;
+  let lastMouseY: number | null = null;
+
+  const raycaster = new THREE.Raycaster();
+  const screenCenter = new THREE.Vector2(0, 0);
+  const spellAimPoint = new THREE.Vector3();
+  const frameAim = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+
+  // Where the centre reticle points. Marches the heightfield instead of raycasting the
+  // 520k-triangle terrain mesh, which cost tens of milliseconds per call.
+  function computeAimPoint(): THREE.Vector3 {
+    camera.updateMatrixWorld(true);
+    raycaster.setFromCamera(screenCenter, camera);
+    const o = raycaster.ray.origin;
+    const d = raycaster.ray.direction;
+    let best = 65;
+    if (dummyDown <= 0) {
+      const ox = o.x - dummy.position.x;
+      const oz = o.z - dummy.position.z;
+      const a = d.x * d.x + d.z * d.z;
+      const b = 2 * (ox * d.x + oz * d.z);
+      const c = ox * ox + oz * oz - 0.45 * 0.45;
+      const disc = b * b - 4 * a * c;
+      if (a > 1e-6 && disc >= 0) {
+        const t = (-b - Math.sqrt(disc)) / (2 * a);
+        const y = o.y + d.y * t;
+        if (t > 1.5 && t < best && y >= dummy.position.y && y <= dummy.position.y + 1.9) best = t;
+      }
+    }
+    let prev = 1.5;
+    for (let t = 1.5; t < best; t += 0.4 + t * 0.03) {
+      if (o.y + d.y * t < heightAt(o.x + d.x * t, o.z + d.z * t)) {
+        let lo = prev;
+        let hi = t;
+        for (let i = 0; i < 6; i++) {
+          const mid = (lo + hi) / 2;
+          if (o.y + d.y * mid < heightAt(o.x + d.x * mid, o.z + d.z * mid)) hi = mid;
+          else lo = mid;
+        }
+        best = hi;
+        break;
+      }
+      prev = t;
+    }
+    return o.clone().addScaledVector(d, best);
+  }
+
+  const dummyChest = () => new THREE.Vector3(dummy.position.x, dummy.position.y + 1.25, dummy.position.z);
+  const groundAt = (p: THREE.Vector3) => new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z);
+
+  function meleeHit(dmg: number, reach: number, heavy = false): void {
+    const dx = dummy.position.x - player.position.x;
+    const dz = dummy.position.z - player.position.z;
+    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy);
+  }
+
+  function slashFx(scale = 1): void {
+    const y = yaw;
+    fx.play('slash', { life: 0.9, pool: 3, params: { color: hex(MOODS[currentMood].spellColor), scale }, place: (h) => { h.position.copy(player.position); h.rotation.y = y; } });
+  }
+
+  function slam(power: number): void {
+    const at = player.position.clone().add(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(1.2));
+    at.y = heightAt(at.x, at.z);
+    fx.play('shockwave', { life: 2.2, params: { scale: 0.7 + 0.4 * power }, place: (h) => h.position.copy(at) });
+    pendingHits.push({ t: 0.12, pos: at, radius: 3 + power, dmg: 18 + 14 * power });
+    playHit(true);
+  }
+
+  function spawnBolt(from: THREE.Vector3, dmg: number, speed: number, color: number, scale: number, life: number): void {
+    const params = { style: fx.style, color: hex(color), color2: '#ffffff', intensity: 1.3, scale } as FxParams;
+    const head = makeOrb(1);
+    applyParams(head.material, params);
+    head.material.uniforms.uScale.value = 1.5 * scale;
+    head.position.copy(from);
+    const tail = new Ribbon(28);
+    applyParams(tail.material, params);
+    tail.u.uWidth.value = 0.42 * scale;
+    tail.reset(from);
+    scene.add(head, tail.mesh);
+    const v = spellAimPoint.clone().sub(from).normalize().multiplyScalar(speed);
+    bolts.push({ mesh: head, tail, vel: v, life, dmg, color });
+  }
+
+  function castSpell(power: number, fromHand: boolean): void {
+    const accent = MOODS[currentMood].spellColor;
+    const scale = Math.min(2, 0.55 + 0.45 * power);
+    const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
+    const handObj = currentChar === 'vita' ? handV : handM;
+    const src = fromHand && handObj ? handObj : tipObj;
+    const spawn = src.getWorldPosition(new THREE.Vector3());
+    if (spawn.y < player.position.y + 0.9) spawn.y = player.position.y + 1.25;
+    const aim = spellAimPoint.clone();
+    if (spell === 'bolt') {
+      spawnBolt(spawn, 18 * power, 26 + 10 * power, accent, scale, 2.4);
+    } else if (spell === 'beam') {
+      beamT = 0;
+      beamTick = 0;
+      beamPower = power;
+      beamOrigin.copy(spawn);
+      beamDir.copy(aim).sub(spawn).normalize();
+      const xAxis = new THREE.Vector3(1, 0, 0);
+      fx.play('beam', {
+        life: 2.5,
+        follow: true,
+        params: { scale },
+        place: (h) => {
+          h.quaternion.setFromUnitVectors(xAxis, beamDir);
+          h.position.copy(beamOrigin).sub(new THREE.Vector3(-5.5, 1.5, 0).applyQuaternion(h.quaternion));
+        },
+      });
+    } else if (spell === 'lightning') {
+      const at = groundAt(aim);
+      fx.play('lightning', { life: 1.6, pool: 3, params: { scale }, place: (h) => h.position.copy(at) });
+      pendingHits.push({ t: 0.1, pos: at, radius: 2.4 * scale, dmg: 34 * power });
+    } else if (spell === 'phalanx') {
+      const origin = player.position.clone();
+      const to = aim.clone().sub(origin).setY(0);
+      const s = THREE.MathUtils.clamp(to.length() / 9, 0.5, 2.6);
+      const ry = Math.atan2(to.x, to.z);
+      fx.play('phalanx', { life: 3.4, params: { scale: Math.min(1.6, scale) }, place: (h) => { h.position.copy(origin); h.rotation.y = ry; h.scale.setScalar(s); } });
+      const land = origin.clone().add(new THREE.Vector3(0.5, 0, 9).multiplyScalar(s).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry));
+      for (let i = 0; i < 5; i++) pendingHits.push({ t: 1.7 + i * 0.16 + 0.32, pos: land, radius: 2.4, dmg: 9 * power });
+    } else if (spell === 'sigil') {
+      const at = groundAt(aim);
+      at.y += 0.05;
+      const id = ['sigil-kabbalah', 'sigil-vedic', 'sigil-daoist'][sigilTurn++ % 3];
+      fx.play(id, { life: 6.4, params: { scale }, place: (h) => h.position.copy(at) });
+      pendingHits.push({ t: 3.3, pos: at, radius: 3.2 * scale, dmg: 45 * power });
+    } else {
+      fx.play('shield', { life: 4.3, follow: true, params: { scale }, place: (h) => h.position.copy(player.position) });
+      if (power > 1.5) fx.play('aura', { life: 3, follow: true, place: (h) => h.position.copy(player.position) });
+    }
+  }
+
+  /** hold = the button was held past the tap window; charge is 0..1 of the full charge time. */
+  function startAttack(hold: boolean, charge: number): void {
+    if (anim.busy || !grounded || dashT > 0) return;
+    const now = performance.now();
+    if (now - lastAttackAt > 1100) {
+      swordCombo = 0;
+      fistCombo = 0;
+    }
+    lastAttackAt = now;
+
+    attackResolved = false;
+    attackT = 0;
+    const framed = aiming || stance;
+    if (locked && !framed && dummyDown <= 0) {
+      yaw = Math.atan2(dummy.position.x - player.position.x, dummy.position.z - player.position.z);
+    } else {
+      yaw = camYaw + Math.PI;
+    }
+    const done = () => (attackT = -1);
+    const accent = MOODS[currentMood].spellColor;
+    const lunge = (v: number) => vel.set(Math.sin(yaw) * v, 0, Math.cos(yaw) * v);
+
+    if (weapon === 'staff') {
+      const quick = !aiming && !hold;
+      const power = quick ? 0.6 : 1 + charge * 1.2;
+      const target = !aiming && locked && dummyDown <= 0 ? dummyChest() : computeAimPoint();
+      if (!aiming) {
+        // Hip casts are rough: the quick throw scatters most, a charged one a little.
+        const spread = (quick ? 0.07 : 0.025) * target.distanceTo(player.position);
+        target.x += (Math.random() - 0.5) * 2 * spread;
+        target.y += (Math.random() - 0.5) * spread;
+        target.z += (Math.random() - 0.5) * 2 * spread;
+      }
+      spellAimPoint.copy(target);
+      playSpellCast(!quick);
+      if (!quick) spawnSigilRing(player.position, accent, 0.5, 1.8 + charge, 0.5);
+      attackOnHit = () => castSpell(power, quick);
+      if (quick && anim.has('OverhandThrow')) {
+        const ts = 2.6 + Math.random() * 0.7;
+        attackHitAt = 0.62 / ts;
+        anim.playOnce('OverhandThrow', ts, 0.05, done);
+      } else {
+        attackHitAt = quick ? 0.12 : 0.16;
+        anim.playOnce('Spell_Simple_Shoot', quick ? 1.6 : 1.15, 0.07, done);
+      }
+    } else if (weapon === 'sword') {
+      if (stance && hold) {
+        // Guard + hold: the full heavy string, three hits.
+        playWhoosh(0.7);
+        const ts = 1.5;
+        attackHitAt = 0.55 / ts;
+        const dmg = 18 + 16 * charge;
+        attackOnHit = () => { slashFx(1.2); meleeHit(dmg, 2.8, true); };
+        for (const t of [1.5, 2.6]) pendingHits.push({ t: t / ts, pos: player.position, radius: -2.8, dmg });
+        anim.playOnce(anim.has('Sword_Heavy_Combo') ? 'Sword_Heavy_Combo' : 'Sword_Attack', ts, 0.07, done);
+      } else if (stance) {
+        // Guard + tap: lunging thrust.
+        playWhoosh(0.8);
+        attackHitAt = 0.34;
+        lunge(7.5);
+        attackOnHit = () => { slashFx(1); meleeHit(40, 3.1, true); };
+        anim.playOnce(anim.has('Sword_Dash') ? 'Sword_Dash' : 'Sword_Attack', 1.1, 0.07, done);
+      } else if (hold) {
+        // Charged cleave; past 60% charge it also cracks the ground.
+        playWhoosh(0.6);
+        attackHitAt = 0.42;
+        attackOnHit = () => {
+          slashFx(1.2 + 0.6 * charge);
+          meleeHit(30 + 40 * charge, 2.8 + 0.6 * charge, true);
+          if (charge > 0.6) slam(charge);
+        };
+        anim.playOnce('Sword_Attack', 1.25, 0.07, done);
+      } else {
+        const comboClips = ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'];
+        const chosen = comboClips[swordCombo % 3];
+        playWhoosh(1.0 + swordCombo * 0.12);
+        swordCombo = (swordCombo + 1) % 3;
+        attackHitAt = 0.24;
+        const dmg = swordCombo === 0 ? 34 : 24;
+        attackOnHit = () => { slashFx(0.9); meleeHit(dmg, MELEE_REACH, dmg > 30); };
+        anim.playOnce(anim.has(chosen) ? chosen : 'Sword_Attack', 1.35, 0.06, done);
+      }
+    } else if (stance && hold) {
+      // Guard + hold: shoulder charge.
+      playWhoosh(0.8);
+      attackHitAt = 0.35;
+      lunge(8 + 3 * charge);
+      attackOnHit = () => { meleeHit(26 + 30 * charge, 3, true); if (charge > 0.6) slam(charge); };
+      anim.playOnce(anim.has('Shield_Dash') ? 'Shield_Dash' : 'Punch_Cross', 1.3, 0.07, done);
+    } else if (stance) {
+      playWhoosh(1.0);
+      attackHitAt = 0.2;
+      attackOnHit = () => meleeHit(26, MELEE_REACH, true);
+      anim.playOnce(anim.has('Melee_Hook') ? 'Melee_Hook' : 'Punch_Cross', 1.2, 0.06, done);
+    } else if (hold) {
+      // Charged ki blast from the palm.
+      attackHitAt = 0.24;
+      spellAimPoint.copy(locked && dummyDown <= 0 ? dummyChest() : computeAimPoint());
+      playSpellCast(true);
+      spawnSigilRing(player.position, 0xffcf6e, 0.4, 2 + charge, 0.45);
+      attackOnHit = () => {
+        const handObj = currentChar === 'vita' ? handV : handM;
+        const from = handObj ? handObj.getWorldPosition(new THREE.Vector3()) : player.position.clone().setY(player.position.y + 1.35);
+        if (from.y < player.position.y + 0.9) from.y = player.position.y + 1.25;
+        spawnBolt(from, 20 + 30 * charge, 22, 0xffcf6e, 0.9 + 0.8 * charge, 0.9 + 0.6 * charge);
+      };
+      anim.playOnce('Punch_Cross', 1.15, 0.07, done);
+    } else {
+      playWhoosh(1.25 + fistCombo * 0.1);
+      const fistClips = ['Punch_Jab', 'Punch_Cross', 'Melee_Hook'];
+      const chosen = fistClips[fistCombo % 3];
+      fistCombo = (fistCombo + 1) % 3;
+      attackHitAt = 0.19;
+      const dmg = fistCombo === 0 ? 22 : 14;
+      attackOnHit = () => meleeHit(dmg, MELEE_REACH, false);
+      anim.playOnce(anim.has(chosen) ? chosen : 'Punch_Jab', 1.55, 0.06, done);
+    }
+  }
+
+  function inputDir(): THREE.Vector3 {
+    const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const fx = -Math.sin(camYaw);
+    const fz = -Math.cos(camYaw);
+    const v = new THREE.Vector3(fx * f - fz * r, 0, fz * f + fx * r);
+    return v.lengthSq() > 1 ? v.normalize() : v;
+  }
+
+  function startDash(): void {
+    if (anim.busy || !grounded || dashT > 0) return;
+    const dir = inputDir();
+    if (dir.lengthSq() < 0.01) dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+    dashDir.copy(dir.normalize());
+    dashT = DASH_TIME;
+    yaw = Math.atan2(dashDir.x, dashDir.z);
+    playWhoosh(1.4);
+    anim.playOnce('Roll', 1.4583 / DASH_TIME, 0.06);
+  }
+
+  function tryPointerLock(): void {
+    try {
+      Promise.resolve(renderer.domElement.requestPointerLock?.()).catch(() => {
+        pointerLockBlocked = true;
+      });
+    } catch {
+      pointerLockBlocked = true;
+    }
+  }
+  document.addEventListener('pointerlockerror', () => {
+    pointerLockBlocked = true;
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === renderer.domElement) pointerLockBlocked = false;
+  });
+
+  // Wire UI switchers
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-mood]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      applyMood(b.dataset.mood as MoodId);
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-char]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      applyChar(b.dataset.char as CharId);
+    };
+  });
+
+  addEventListener('keydown', (e) => {
+    if (active && ['Space', 'KeyS', 'KeyD', 'KeyA', 'Tab'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    keys.add(e.code);
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') shiftDownAt = performance.now();
+    if (e.code === 'Space' && grounded && !anim.busy) {
+      vy = JUMP_SPEED;
+      grounded = false;
+    }
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      locked = !locked && dummyDown <= 0;
+    }
+    if (e.code === 'KeyQ' && !invOpen) openWheel();
+    if (e.code === 'KeyI' || (e.code === 'Escape' && invOpen)) toggleInventory(!invOpen);
+    if (e.code === 'Digit1') equip('fists');
+    if (e.code === 'Digit2') equip('sword');
+    if (e.code === 'Digit3') equip('staff');
+    if (e.code === 'KeyM') {
+      const order: MoodId[] = ['teyvat', 'erdtree', 'glintstone'];
+      applyMood(order[(order.indexOf(currentMood) + 1) % order.length]);
+    }
+    if (e.code === 'KeyH') {
+      applyChar(currentChar === 'vita' ? 'mannequin' : 'vita');
+    }
+    if (e.code === 'KeyF') {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen().then(() => tryPointerLock());
+    }
+  });
+  addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    if (e.code === 'KeyQ') closeWheel();
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && performance.now() - shiftDownAt < TAP_MS) startDash();
+  });
+  addEventListener('blur', () => {
+    keys.clear();
+    rmbHeld = false;
+    lmbDownAt = -1;
+    closeWheel(false);
+    lastMouseX = lastMouseY = null;
+  });
+  document.documentElement.addEventListener('mouseleave', () => {
+    lastMouseX = lastMouseY = null;
+  });
+  addEventListener('mousemove', (e) => {
+    let dx = 0;
+    let dy = 0;
+    if (document.pointerLockElement === renderer.domElement) {
+      dx = e.movementX;
+      dy = e.movementY;
+    } else if (lastMouseX !== null && lastMouseY !== null) {
+      dx = e.clientX - lastMouseX;
+      dy = e.clientY - lastMouseY;
+    }
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    if (wheelOpen) {
+      wheelVec.x += dx;
+      wheelVec.y += dy;
+      if (wheelVec.length() > 110) wheelVec.setLength(110);
+      updateWheel();
+      return;
+    }
+    if (!active || invOpen || (locked && !aiming && !stance)) return;
+    const sens = aiming ? 0.002 : 0.003;
+    camYaw -= dx * sens;
+    camPitch = THREE.MathUtils.clamp(camPitch + dy * (sens * 0.85), -0.45, 1.1);
+  });
+  renderer.domElement.addEventListener('mousedown', (e) => {
+    ensureAudio();
+    if (!active) {
+      active = true;
+      startEl.classList.add('hidden');
+    }
+    if (document.pointerLockElement !== renderer.domElement) tryPointerLock();
+    if (wheelOpen || invOpen) return;
+    if (e.button === 2) rmbHeld = true;
+    else if (e.button === 0) lmbDownAt = performance.now();
+  });
+  addEventListener('mouseup', (e) => {
+    if (e.button === 2) rmbHeld = false;
+    if (e.button === 0 && lmbDownAt >= 0) {
+      const held = performance.now() - lmbDownAt;
+      lmbDownAt = -1;
+      if (wheelOpen || invOpen) return;
+      if (held < HOLD_MS) startAttack(false, 0);
+      else startAttack(true, Math.min(1, (held - HOLD_MS) / CHARGE_MS));
+    }
+  });
+
+  // Loadout, combat wheel (Q) and inventory (I)
+  const wheelEl = document.getElementById('wheel')!;
+  const wheelDot = document.getElementById('wheel-dot')!;
+  const wheelName = document.getElementById('wheel-name')!;
+  const invEl = document.getElementById('inventory')!;
+  const chargeEl = document.getElementById('charge')!;
+  const wedges = WHEEL.map((w, i) => {
+    const el = document.createElement('div');
+    el.className = 'wedge';
+    el.textContent = w.label;
+    const a = (i / WHEEL.length) * Math.PI * 2;
+    el.style.left = `${50 + Math.sin(a) * 38}%`;
+    el.style.top = `${50 - Math.cos(a) * 38}%`;
+    wheelEl.appendChild(el);
+    return el;
+  });
+  const loadoutLabel = () => (weapon === 'staff' ? `Staff · ${SPELL_LABEL[spell]}` : WEAPON_LABEL[weapon]);
+
+  function equip(w: Weapon, sp?: SpellId): void {
+    weapon = w;
+    if (sp) spell = sp;
+    invEl.querySelectorAll<HTMLElement>('[data-weapon]').forEach((b) => b.classList.toggle('active', b.dataset.weapon === weapon));
+    invEl.querySelectorAll<HTMLElement>('[data-spell]').forEach((b) => b.classList.toggle('active', b.dataset.spell === spell));
+  }
+
+  function updateWheel(): void {
+    wheelPick = -1;
+    if (wheelVec.length() > 30) {
+      const a = Math.atan2(wheelVec.x, -wheelVec.y);
+      wheelPick = ((Math.round((a / (Math.PI * 2)) * WHEEL.length) % WHEEL.length) + WHEEL.length) % WHEEL.length;
+    }
+    wedges.forEach((el, i) => el.classList.toggle('pick', i === wheelPick));
+    wheelDot.style.transform = `translate(${wheelVec.x}px, ${wheelVec.y}px)`;
+    wheelName.textContent = wheelPick >= 0 ? WHEEL[wheelPick].label : loadoutLabel();
+  }
+
+  function openWheel(): void {
+    if (wheelOpen || !active) return;
+    wheelOpen = true;
+    lmbDownAt = -1;
+    wheelVec.set(0, 0);
+    updateWheel();
+    wheelEl.classList.add('open');
+  }
+
+  function closeWheel(apply = true): void {
+    if (!wheelOpen) return;
+    wheelOpen = false;
+    wheelEl.classList.remove('open');
+    if (apply && wheelPick >= 0) equip(WHEEL[wheelPick].weapon, WHEEL[wheelPick].spell);
+  }
+
+  function toggleInventory(open: boolean): void {
+    invOpen = open;
+    invEl.classList.toggle('open', open);
+    closeWheel(false);
+    lmbDownAt = -1;
+    rmbHeld = false;
+    if (open) document.exitPointerLock();
+    else if (active) tryPointerLock();
+  }
+
+  const invWeapons = document.getElementById('inv-weapons')!;
+  const invSpells = document.getElementById('inv-spells')!;
+  const WEAPON_NOTE: Record<Weapon, string> = {
+    fists: 'Tap: jab, cross, hook. Hold: charged ki blast. Guard: hook, shoulder charge.',
+    sword: 'Tap: 3-hit string. Hold: charged cleave. Guard: thrust, heavy string.',
+    staff: 'Tap: quick throw. Hold: charged cast. Right click: aim.',
+  };
+  (Object.keys(WEAPON_LABEL) as Weapon[]).forEach((w) => {
+    const b = document.createElement('button');
+    b.dataset.weapon = w;
+    b.innerHTML = `<strong>${WEAPON_LABEL[w]}</strong><span>${WEAPON_NOTE[w]}</span>`;
+    b.onclick = () => equip(w);
+    invWeapons.appendChild(b);
+  });
+  (Object.keys(SPELL_LABEL) as SpellId[]).forEach((sp) => {
+    const b = document.createElement('button');
+    b.dataset.spell = sp;
+    b.innerHTML = `<strong>${SPELL_LABEL[sp]}</strong><span>${SPELL_NOTE[sp]}</span>`;
+    b.onclick = () => equip('staff', sp);
+    invSpells.appendChild(b);
+  });
+  equip(weapon);
+
+  addEventListener('contextmenu', (e) => e.preventDefault());
+  document.getElementById('go')!.onclick = () => {
+    ensureAudio();
+    active = true;
+    startEl.classList.add('hidden');
+    tryPointerLock();
+  };
+
+  applyMood('teyvat');
+  applyChar('vita');
+
+  const camPos = new THREE.Vector3(originX, heightAt(originX, originZ) + 2.2, originZ - 5);
+  const camLook = new THREE.Vector3(originX, heightAt(originX, originZ) + 1.4, originZ);
+  camera.position.copy(camPos);
+  const clock = new THREE.Clock();
+  let elapsed = 0;
+
+  function step(dt: number): void {
+    elapsed += dt;
+    skyU.uTime.value = elapsed;
+    vegShared.uTime.value = elapsed;
+    skyU.uCloudOffset.value.set(elapsed * 0.004, elapsed * 0.0015);
+
+    aiming = rmbHeld && weapon === 'staff';
+    stance = rmbHeld && weapon !== 'staff';
+    const framed = aiming || stance;
+    const heldMs = lmbDownAt >= 0 ? performance.now() - lmbDownAt : 0;
+    const wasCharging = charging;
+    charging = heldMs >= HOLD_MS && !anim.busy && grounded && dashT <= 0;
+    if (charging && !wasCharging) {
+      chargeFx = fx.play('charge', { life: 4, follow: true, params: { scale: 0.7 }, place: (h) => { h.position.copy(player.position); h.rotation.y = yaw; } });
+    } else if (!charging && chargeFx) {
+      chargeFx.stop();
+      chargeFx = null;
+    }
+    const chargeK = charging ? Math.min(1, (heldMs - HOLD_MS) / CHARGE_MS) : 0;
+    chargeEl.style.display = charging ? 'block' : 'none';
+    if (charging) chargeEl.style.background = `conic-gradient(#ffd26a ${chargeK * 360}deg, rgba(255,255,255,0.16) 0deg)`;
+    if (aiming || (weapon === 'staff' && !locked) || beamT >= 0) frameAim.copy(computeAimPoint());
+
+    const crouch = keys.has('KeyC') && grounded;
+    sprintHeld = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && performance.now() - shiftDownAt >= TAP_MS && !crouch && !framed && !charging;
+    const dir = inputDir();
+    const moving = dir.lengthSq() > 0.01;
+    const toDummy = tmp.subVectors(dummy.position, player.position).setY(0);
+    const dist = toDummy.length();
+    const targetYaw = Math.atan2(toDummy.x, toDummy.z);
+    if (locked && dist > 30) locked = false;
+
+    const attacking = attackT >= 0;
+    if (dashT > 0) {
+      dashT -= dt;
+      const k = Math.max(0.25, dashT / DASH_TIME);
+      vel.copy(dashDir).multiplyScalar(DASH_SPEED * k);
+      if (dashT <= 0) anim.endOneShot(0.15);
+    } else {
+      const top = attacking
+        ? 0
+        : crouch
+          ? SPEED.crouch
+          : framed || charging
+            ? SPEED.walk
+            : sprintHeld
+              ? SPEED.sprint
+              : locked
+                ? SPEED.jog * 0.8
+                : SPEED.jog;
+      const want = dir.clone().multiplyScalar(top);
+      const reversing = moving && vel.lengthSq() > 1 && want.dot(vel) < 0;
+      let rate = !moving || attacking ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
+      if (!grounded) rate *= AIR_CONTROL;
+      const dv = want.sub(vel);
+      const maxStep = rate * dt;
+      if (dv.length() > maxStep) dv.setLength(maxStep);
+      vel.add(dv);
+    }
+    player.position.addScaledVector(vel, dt);
+
+    // Keep bodies from overlapping
+    const sepX = player.position.x - dummy.position.x;
+    const sepZ = player.position.z - dummy.position.z;
+    const sep = Math.hypot(sepX, sepZ);
+    if (sep < 0.85 && sep > 1e-4 && dummyDown <= 0) {
+      player.position.x = dummy.position.x + (sepX / sep) * 0.85;
+      player.position.z = dummy.position.z + (sepZ / sep) * 0.85;
+    }
+
+    // Terrain height following + smooth moving landings
+    const groundY = heightAt(player.position.x, player.position.z);
+    if (!grounded) {
+      vy -= GRAVITY * dt;
+      player.position.y += vy * dt;
+      if (player.position.y <= groundY) {
+        const impact = Math.abs(vy);
+        player.position.y = groundY;
+        vy = 0;
+        grounded = true;
+        if (vel.length() < 1.0) {
+          vel.multiplyScalar(0.25);
+          anim.playOnce('Jump_Land', 2.2, 0.08);
+        } else {
+          landDip = Math.min(0.18, impact * 0.018);
+        }
+      }
+    } else {
+      player.position.y = THREE.MathUtils.damp(player.position.y, groundY, 24, dt);
+    }
+    landDip = THREE.MathUtils.damp(landDip, 0, 14, dt);
+    body.position.y = -landDip;
+    vitaHolder.position.y = -landDip;
+
+    // Facing + Orientation Warping when aiming or locked on
+    const speed = vel.length();
+    let wantYaw = yaw;
+    if (dashT > 0) wantYaw = Math.atan2(dashDir.x, dashDir.z);
+    else if (framed || (charging && !locked)) wantYaw = camYaw + Math.PI;
+    else if (locked && (attacking || !sprintHeld)) wantYaw = targetYaw;
+    else if (attacking) wantYaw = yaw;
+    else if (speed > 0.3) wantYaw = Math.atan2(vel.x, vel.z);
+    const d = angleDelta(yaw, wantYaw);
+    yaw += THREE.MathUtils.clamp(d, -TURN_RATE * dt, TURN_RATE * dt);
+
+    const wantWarp = (framed || (locked && !sprintHeld)) && grounded && dashT <= 0 && !attacking && speed > 0.25;
+    let locoDir = 1;
+    let targetWarp = 0;
+    if (wantWarp) {
+      const travelYaw = Math.atan2(vel.x, vel.z);
+      const moveAngle = angleDelta(yaw, travelYaw);
+      if (Math.abs(moveAngle) > Math.PI * 0.6) {
+        locoDir = -1;
+        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.15, 1.15);
+      } else {
+        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.15, 1.15);
+      }
+    }
+    warpYaw = THREE.MathUtils.damp(warpYaw, targetWarp, 12, dt);
+    player.rotation.y = yaw + warpYaw;
+
+    // Locomotion
+    const walkCut = (SPEED.walk + SPEED.jog) * 0.5;
+    const jogCut = (SPEED.jog + SPEED.sprint) * 0.5;
+    if (!grounded) anim.setLoco('Jump_Loop', 1, 0.12);
+    else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? locoDir * THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
+    else if (speed < 0.25) anim.setLoco(
+        aiming
+          ? 'Spell_Simple_Idle_Loop'
+          : stance && weapon === 'sword' && anim.has('Sword_Block')
+            ? 'Sword_Block'
+            : stance && anim.has('Idle_Shield_Loop')
+              ? 'Idle_Shield_Loop'
+              : weapon === 'sword'
+                ? 'Sword_Idle'
+                : 'Idle_Loop'
+      );
+    else if (speed < walkCut) anim.setLoco('Walk_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.walk, 0.55, 1.4));
+    else if (speed < jogCut) anim.setLoco('Jog_Fwd_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.jog, 0.7, 1.3));
+    else anim.setLoco('Sprint_Loop', THREE.MathUtils.clamp(speed / clipSpeed.sprint, 0.75, 1.25));
+
+    // Weapon visibility
+    swordM.visible = swordV.visible = weapon === 'sword';
+    staffM.visible = staffV.visible = weapon === 'staff';
+
+    // Attack resolution
+    if (attackT >= 0) {
+      attackT += dt;
+      if (!attackResolved && attackT >= attackHitAt) {
+        attackResolved = true;
+        attackOnHit?.();
+        attackOnHit = null;
+      }
+    }
+
+    // Delayed hits (lightning, blades, sigils, slams, later swings of a string)
+    for (let i = pendingHits.length - 1; i >= 0; i--) {
+      const h = pendingHits[i];
+      h.t -= dt;
+      if (h.t > 0) continue;
+      pendingHits.splice(i, 1);
+      if (h.radius < 0) {
+        slashFx(1.2);
+        playWhoosh(0.7);
+        meleeHit(h.dmg, -h.radius, true);
+      } else if (Math.hypot(dummy.position.x - h.pos.x, dummy.position.z - h.pos.z) < h.radius) hitDummy(h.dmg, h.dmg >= 26);
+    }
+
+    // Beam: tracks the reticle and ticks damage along its length
+    if (beamT >= 0) {
+      beamT += dt;
+      const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
+      tipObj.getWorldPosition(beamOrigin);
+      if (beamOrigin.y < player.position.y + 0.9) beamOrigin.y = player.position.y + 1.25;
+      beamDir.lerp(tmp.copy(frameAim).sub(beamOrigin).normalize(), Math.min(1, 10 * dt)).normalize();
+      beamTick -= dt;
+      if (beamT > 0.4 && beamT < 2.0 && beamTick <= 0) {
+        beamTick = 0.25;
+        const rel = dummyChest().sub(beamOrigin);
+        const along = rel.dot(beamDir);
+        if (along > 0 && along < 11.5 && rel.addScaledVector(beamDir, -along).length() < 0.9) hitDummy(7 * beamPower, false);
+      }
+      if (beamT > 2.5) beamT = -1;
+    }
+
+    // Update bolts & VFX rings
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      const b = bolts[i];
+      b.mesh.position.addScaledVector(b.vel, dt);
+      b.tail.push(b.mesh.position);
+      b.life -= dt;
+      const p = b.mesh.position;
+      const hitDummyNow =
+        dummyDown <= 0 &&
+        p.y >= dummy.position.y &&
+        p.y <= dummy.position.y + 1.9 &&
+        Math.hypot(p.x - dummy.position.x, p.z - dummy.position.z) < 0.6;
+      const hitGround = p.y <= heightAt(p.x, p.z) + 0.14;
+      if (hitDummyNow) hitDummy(b.dmg, b.dmg >= 26);
+      else if (hitGround) impactAt(p, b.color, 0.8);
+      if (hitDummyNow || hitGround || b.life <= 0) {
+        disposeTree(b.mesh);
+        disposeTree(b.tail.mesh);
+        bolts.splice(i, 1);
+      }
+    }
+    const lead = bolts[bolts.length - 1];
+    boltLight.intensity = lead ? 6 : 0;
+    if (lead) {
+      boltLight.position.copy(lead.mesh.position);
+      boltLight.color.set(lead.color);
+    }
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.age += dt;
+      const k = Math.min(1, r.age / r.maxAge);
+      r.mesh.scale.setScalar(THREE.MathUtils.lerp(r.startScale, r.endScale, 1 - (1 - k) * (1 - k)));
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.85;
+      if (r.age >= r.maxAge) {
+        scene.remove(r.mesh);
+        (r.mesh.material as THREE.Material).dispose();
+        rings.splice(i, 1);
+      }
+    }
+
+    // Dummy respawn
+    if (dummyDown > 0) {
+      dummyDown -= dt;
+      if (dummyDown <= 0) {
+        dummyHp = 100;
+        hpFill.style.width = '100%';
+        dummyAnim.endOneShot(0.3);
+      }
+    }
+
+    // Camera
+    aimBlend = THREE.MathUtils.damp(aimBlend, aiming ? 1 : stance ? 0.4 : 0, 12, dt);
+    if (locked && !framed) {
+      camYaw += angleDelta(camYaw, targetYaw + Math.PI) * Math.min(1, 6 * dt);
+      camPitch = THREE.MathUtils.damp(camPitch, 0.28, 5, dt);
+    }
+    const baseDist = locked ? 4.6 : 4.2;
+    const camDist = THREE.MathUtils.lerp(baseDist, 2.15, aimBlend);
+    const rightX = Math.cos(camYaw);
+    const rightZ = -Math.sin(camYaw);
+    const shoulderOffset = 0.62 * aimBlend;
+    const pivot = tmp.set(
+      player.position.x + rightX * shoulderOffset,
+      player.position.y + THREE.MathUtils.lerp(1.45, 1.56, aimBlend),
+      player.position.z + rightZ * shoulderOffset
+    );
+    const want = new THREE.Vector3(
+      pivot.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+      pivot.y + Math.sin(camPitch) * camDist,
+      pivot.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist
+    );
+    want.y = Math.max(heightAt(want.x, want.z) + 0.45, want.y);
+    camPos.x = THREE.MathUtils.damp(camPos.x, want.x, 16, dt);
+    camPos.y = THREE.MathUtils.damp(camPos.y, want.y, 16, dt);
+    camPos.z = THREE.MathUtils.damp(camPos.z, want.z, 16, dt);
+    camLook.x = THREE.MathUtils.damp(camLook.x, pivot.x, 20, dt);
+    camLook.y = THREE.MathUtils.damp(camLook.y, pivot.y, 20, dt);
+    camLook.z = THREE.MathUtils.damp(camLook.z, pivot.z, 20, dt);
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    const wantFov = aiming ? 42 : sprintHeld && speed > 5 ? 62 : 55;
+    camera.fov = THREE.MathUtils.damp(camera.fov, wantFov, 8, dt);
+    camera.updateProjectionMatrix();
+
+    // Keep shadow frustum centered on player
+    sun.position.copy(player.position).addScaledVector(skyU.uLightDir.value, 28);
+    sun.target.position.copy(player.position);
+    sky.uniforms.uCamXZ.value.set(camera.position.x, camera.position.z);
+
+    // Reticles & status
+    const hipReticle = weapon === 'staff' && !locked && !aiming;
+    aimReticle.style.display = aiming || hipReticle || charging ? 'block' : 'none';
+    aimReticle.classList.toggle('hip', !aiming);
+    if (locked && !framed) {
+      const p = new THREE.Vector3(dummy.position.x, dummy.position.y + 1.3, dummy.position.z).project(camera);
+      reticle.style.display = 'block';
+      reticle.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
+      reticle.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
+    } else reticle.style.display = 'none';
+    const camWord = aiming ? 'Aiming' : stance ? 'Guard stance' : locked ? 'Locked on' : 'Free';
+    const weaponLabel = loadoutLabel();
+    const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
+    statusEl.textContent = `${MOODS[currentMood].label} · ${camWord} · ${weaponLabel} · ${speed.toFixed(1)} m/s${plNote}`;
+
+    // Update animations
+    anim.mixer.update(dt);
+    dummyAnim.mixer.update(dt);
+
+    // Counter-twist spine for orientation-warped strafing
+    if (Math.abs(warpYaw) > 1e-3 && spineBones.length) {
+      player.updateMatrixWorld(true);
+      const weights = [0.4, 0.35, 0.25];
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      for (let i = 0; i < spineBones.length; i++) {
+        applyWorldDelta(spineBones[i], new THREE.Quaternion().setFromAxisAngle(worldUp, -warpYaw * (weights[i] ?? 0.25)));
+      }
+    }
+
+    // Raise right arm toward aim target while aiming Staff
+    if (aimBlend > 0.02 && weapon === 'staff' && upperArmR && forearmR && handRBone && dashT <= 0) {
+      player.updateMatrixWorld(true);
+      const shoulderPos = upperArmR.getWorldPosition(new THREE.Vector3());
+      const curArmDir = handRBone.getWorldPosition(new THREE.Vector3()).sub(shoulderPos).normalize();
+      const aimDir = frameAim.clone().sub(shoulderPos).normalize();
+      if (curArmDir.lengthSq() > 1e-4 && aimDir.lengthSq() > 1e-4) {
+        const fullDelta = new THREE.Quaternion().setFromUnitVectors(curArmDir, aimDir);
+        applyWorldDelta(upperArmR, new THREE.Quaternion().slerp(fullDelta, aimBlend * 0.85));
+      }
+    }
+
+    // 2-bone leg IK foot locking on terrain
+    if (footLocks.length) {
+      player.updateMatrixWorld(true);
+      const allowLock = grounded && dashT <= 0;
+      for (const fl of footLocks) {
+        const animPos = fl.foot.getWorldPosition(new THREE.Vector3());
+        const footGround = heightAt(animPos.x, animPos.z) + fl.groundY;
+        const inContact = allowLock && animPos.y <= footGround + 0.06;
+        if (inContact && !fl.locked) {
+          fl.locked = true;
+          fl.lockPos.set(animPos.x, footGround, animPos.z);
+        } else if (!inContact || animPos.distanceTo(fl.lockPos) > 0.36) {
+          fl.locked = false;
+        }
+        fl.weight = THREE.MathUtils.damp(fl.weight, fl.locked ? 1 : 0, 22, dt);
+        if (fl.weight > 0.01) {
+          solveTwoBoneIK(fl.thigh, fl.shin, fl.foot, animPos.lerp(fl.lockPos, fl.weight));
+        }
+      }
+    }
+
+    // Retarget live pose onto Vita VRM
+    if (currentChar === 'vita') {
+      retargeter.apply();
+    }
+  }
+
+  renderer.setAnimationLoop(() => {
+    const raw = Math.min(clock.getDelta(), 0.1);
+    timeScale = THREE.MathUtils.damp(timeScale, wheelOpen ? 0.12 : 1, 16, raw);
+    const scaled = invOpen ? 0 : raw * timeScale;
+    if (scaled > 1e-5) {
+      const n = Math.min(4, Math.ceil(scaled * 60));
+      for (let i = 0; i < n; i++) step(scaled / n);
+      fx.update(scaled);
+    }
+    renderer.render(scene, camera);
+  });
+}
+
+function resize(): void {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+void init().catch((err) => {
+  console.error(err);
+  statusEl.textContent = `Load error: ${String(err)}`;
+});

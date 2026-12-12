@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: vegetation</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe8ff; font: 13px/1.4 system-ui, sans-serif; color: #1c2430; }
+      canvas { display: block; }
+      #side { position: fixed; left: 0; top: 0; bottom: 0; width: 250px; overflow-y: auto; background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(6px); padding: 10px 10px 30px; box-sizing: border-box; }
+      #side h1 { font-size: 15px; margin: 2px 0 2px; }
+      #side h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; margin: 14px 0 4px; color: #5a6a7a; }
+      #side button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 4px 8px; border-radius: 5px; cursor: pointer; font: inherit; color: inherit; }
+      #side button:hover { background: rgba(60, 130, 60, 0.14); }
+      #side button.on { background: #3f8f4a; color: #fff; }
+      #side small { color: #5a6a7a; }
+      #info { position: fixed; left: 262px; bottom: 12px; max-width: 560px; background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(6px); padding: 8px 12px; border-radius: 8px; }
+      #info b { font-size: 14px; }
+      #info .v { display: inline-block; padding: 0 6px; border-radius: 4px; color: #fff; font-size: 11px; margin-left: 6px; vertical-align: 1px; }
+      #info .keep { background: #2f8f4a; } #info .maybe { background: #c08a1c; } #info .drop { background: #b04a3a; }
+      #stats { position: fixed; right: 12px; bottom: 10px; background: rgba(0, 0, 0, 0.45); color: #fff; padding: 2px 8px; border-radius: 5px; font: 11px ui-monospace, monospace; }
+      body.noui #side, body.noui #info, body.noui #stats, body.noui .lil-gui { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div id="side">
+      <h1>Vegetation lab</h1>
+      <small>Drag: orbit · wheel: zoom · right-drag: pan · WASD/QE: fly · Shift: fast · H: hide UI</small>
+      <div id="list"></div>
+    </div>
+    <div id="info"></div>
+    <div id="stats"></div>
+    <script type="module" src="/src/lab/vegetation/main.ts"></script>
+  </body>
+</html>

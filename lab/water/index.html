@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>De Magia lab: water</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1626; color: #e8eefc; font: 13px/1.45 system-ui, sans-serif; }
+  #view { position: fixed; inset: 0 0 0 250px; width: calc(100% - 250px); height: 100%; display: block; }
+  #side { position: fixed; left: 0; top: 0; bottom: 0; width: 250px; box-sizing: border-box; padding: 14px 12px; overflow-y: auto; background: #111c30; border-right: 1px solid #24324e; }
+  #side h1 { font-size: 15px; margin: 0 0 2px; }
+  #side h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8fa3c8; margin: 16px 0 6px; }
+  #side button { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 7px 9px; border: 1px solid #2a3a5c; border-radius: 6px; background: #18253f; color: inherit; font: inherit; cursor: pointer; }
+  #side button:hover { background: #20315a; }
+  #side button.on { background: #2f6fe0; border-color: #6ea0ff; }
+  #blurb { position: fixed; left: 266px; bottom: 16px; max-width: 520px; padding: 10px 14px; border-radius: 8px; background: rgba(10, 18, 34, .72); backdrop-filter: blur(6px); }
+  #blurb p { margin: 4px 0 0; color: #c9d6f2; }
+  #blurb .kind { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #2a3a5c; font-size: 11px; }
+  .hint { color: #8fa3c8; font-size: 12px; margin: 6px 0 0; }
+  #fps { color: #8fa3c8; font-size: 11px; margin-top: 14px; }
+  body.shot #side, body.shot #blurb { display: none; }
+  body.shot #view { inset: 0; width: 100%; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="side">
+  <h1>Water lab</h1>
+  <div class="hint">Drag to orbit, right-drag to pan, wheel to zoom, WASD + Q/E to fly (Shift = fast). Notes: lab/water/NOTES.md</div>
+  <div id="list"></div>
+  <div id="fps"></div>
+</div>
+<div id="blurb"></div>
+<script type="module" src="/src/lab/water/main.ts"></script>
+</body>
+</html>

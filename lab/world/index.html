@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Unified Playable Scene</title>
+    <link rel="stylesheet" href="/src/lab/world/world.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="reticle"></div>
+    <div id="aim-reticle"></div>
+    <div id="status">Loading unified world…</div>
+    <div id="target-hp"><div id="target-hp-fill"></div></div>
+
+    <div id="switcher">
+      <div class="sw-row">
+        <span class="sw-label">Mood</span>
+        <button data-mood="teyvat" class="active">Teyvat Day</button>
+        <button data-mood="erdtree">Erdtree Gold</button>
+        <button data-mood="glintstone">Glintstone Night</button>
+      </div>
+      <div class="sw-row">
+        <span class="sw-label">Hero</span>
+        <button data-char="vita" class="active">Vita (VRM)</button>
+        <button data-char="mannequin">Mannequin</button>
+        <a class="sw-hub" href="/lab/">All Labs</a>
+      </div>
+    </div>
+
+    <div id="charge"></div>
+    <div id="wheel"><div id="wheel-name"></div><div id="wheel-dot"></div></div>
+    <div id="inventory">
+      <div class="inv-panel">
+        <h2>Inventory <span>press I to close</span></h2>
+        <h3>Weapons</h3>
+        <div id="inv-weapons" class="inv-grid"></div>
+        <h3>Spells (staff)</h3>
+        <div id="inv-spells" class="inv-grid"></div>
+      </div>
+    </div>
+
+    <div id="help">
+      <h2>Controls</h2>
+      <div><kbd>W A S D</kbd> Move · <kbd>Mouse</kbd> Look</div>
+      <div><kbd>Space</kbd> Jump · <kbd>C</kbd> Crouch</div>
+      <div><kbd>Shift</kbd> hold: Sprint · tap: Dash</div>
+      <div><kbd>LMB</kbd> tap: quick attack / quick throw</div>
+      <div><kbd>LMB</kbd> hold: charged, stronger the longer</div>
+      <div><kbd>RMB</kbd> hold: aim spell / melee guard stance</div>
+      <div><kbd>RMB</kbd>+<kbd>LMB</kbd> aimed cast / stance attacks</div>
+      <div><kbd>Q</kbd> hold: combat wheel (slow motion)</div>
+      <div><kbd>I</kbd> Inventory · <kbd>Tab</kbd> Lock on / off</div>
+      <div><kbd>M</kbd> Mood · <kbd>H</kbd> Hero · <kbd>F</kbd> Fullscreen</div>
+    </div>
+
+    <div id="start"><button id="go">Enter Unified World</button></div>
+    <script type="module" src="/src/lab/world/main.ts"></script>
+  </body>
+</html>

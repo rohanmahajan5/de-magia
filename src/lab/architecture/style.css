@@ -1,0 +1,20 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe6f5; font: 13px/1.4 system-ui, sans-serif; color: #2b2a33; }
+#app { position: fixed; inset: 0; }
+#view { position: absolute; left: 280px; top: 0; width: calc(100% - 280px); height: 100%; display: block; }
+#side { position: absolute; left: 0; top: 0; bottom: 0; width: 280px; box-sizing: border-box; padding: 12px; overflow-y: auto; background: #fbf7ee; border-right: 1px solid #e2d8c2; }
+#side h1 { font-size: 16px; margin: 0 0 4px; }
+.hint { margin: 0 0 8px; font-size: 11px; color: #777; }
+.toggles { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 8px; font-size: 12px; }
+#list h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; margin: 14px 0 4px; color: #a07a2c; }
+#list details { margin: 2px 0; }
+#list summary { cursor: pointer; padding: 3px 4px; font-weight: 600; }
+#list button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 3px 8px; border-radius: 4px; cursor: pointer; font: inherit; color: inherit; }
+#list button:hover { background: #efe6d2; }
+#list button.on { background: #2f7f8f; color: #fff; }
+#list button.sub { padding-left: 20px; font-size: 12px; }
+#info { position: absolute; right: 12px; top: 12px; max-width: 340px; padding: 10px 12px; background: rgba(251, 247, 238, 0.92); border: 1px solid #e2d8c2; border-radius: 8px; }
+#info b { font-size: 14px; }
+#info .v { display: inline-block; padding: 0 6px; border-radius: 8px; color: #fff; font-size: 11px; margin-left: 6px; }
+#info .keep { background: #2e8b57; } #info .maybe { background: #c68a1e; } #info .drop { background: #b4493f; }
+#info p { margin: 4px 0 0; }
+#loading { position: absolute; left: 300px; bottom: 16px; padding: 6px 10px; background: #fff; border-radius: 6px; }

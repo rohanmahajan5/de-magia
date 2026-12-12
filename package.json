@@ -10,9 +10,21 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "three": "^0.172.0"
+    "@dgreenheck/ez-tree": "^1.1.0",
+    "@dgreenheck/three-pinata": "^2.0.1",
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@pixiv/three-vrm": "^3.6.1",
+    "cannon-es": "^0.20.0",
+    "howler": "^2.2.4",
+    "jolt-physics": "^1.1.2",
+    "three": "^0.172.0",
+    "three-nebula": "^13.3.0",
+    "three.quarks": "^0.16.0",
+    "tone": "^15.0.4",
+    "wiggle": "^0.0.17"
   },
   "devDependencies": {
+    "@types/howler": "^2.2.12",
     "@types/three": "^0.172.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
