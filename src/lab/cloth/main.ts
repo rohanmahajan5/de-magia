@@ -250,7 +250,7 @@ function frame(): void {
   rig.update(dt);
   if (tech && !building) {
     const t0 = performance.now();
-    try { tech.update(dt); } catch (e) { console.error(e); lastError = String(e); tech = null; }
+    try { tech.update(dt); } catch (e) { console.error(e); lastError = String(e); try { tech.dispose(); } catch { /* already broken */ } tech = null; }
     simMs += (performance.now() - t0 - simMs) * 0.05;
     for (const [id, m] of ornaments) {
       m.visible = !!tech && tech.tip(id, tipPos);
