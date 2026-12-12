@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DE MAGIA — Environment Lab</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; color: #fff; font: 14px/1.4 Inter, system-ui, sans-serif; }
+      #canvas-root canvas { display: block; }
+      .panel { position: fixed; background: rgba(12, 20, 38, 0.55); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px; padding: 12px 14px; }
+      #info { left: 16px; top: 16px; max-width: 360px; }
+      #info h1 { margin: 2px 0 4px; font: 600 20px/1.2 Cinzel, Georgia, serif; letter-spacing: 0.03em; }
+      #tradition { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #ffd98a; }
+      #blurb { margin: 0; opacity: 0.85; }
+      #bar { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 8px; align-items: stretch; }
+      #envs, #views, #modes { display: flex; gap: 6px; }
+      #side { right: 16px; top: 16px; display: flex; flex-direction: column; gap: 8px; }
+      button { font: inherit; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 8px; padding: 7px 12px; cursor: pointer; text-align: left; }
+      button:hover { background: rgba(255, 255, 255, 0.18); }
+      button.on { background: rgba(255, 217, 138, 0.28); border-color: #ffd98a; }
+      button small { display: block; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.7; }
+      #hint { font-size: 12px; opacity: 0.7; max-width: 220px; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(11, 18, 32, 0.75); transition: opacity 0.4s; pointer-events: none; font-size: 16px; }
+      .no-ui .panel { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div id="canvas-root"></div>
+    <div id="info" class="panel">
+      <div id="tradition"></div>
+      <h1 id="title"></h1>
+      <p id="blurb"></p>
+    </div>
+    <div id="side" class="panel">
+      <div id="modes"><button id="mode-orbit">Orbit</button><button id="mode-fly">Free fly</button></div>
+      <div id="views"></div>
+      <div id="hint"></div>
+      <div id="hint2" style="font-size: 12px; opacity: 0.7">1–3 switch arena, H hides the UI</div>
+    </div>
+    <div id="bar" class="panel"><div id="envs"></div></div>
+    <div id="loading"><span id="loading-text">Loading…</span></div>
+    <script type="module" src="/src/lab/environments/main.ts"></script>
+  </body>
+</html>
