@@ -347,6 +347,7 @@ async function init(): Promise<void> {
     if (auto || !started || roundOver > 0) return;
     if (e.code === 'Space') {
       e.preventDefault();
+      readMove();
       player.dodge(player.move.lengthSq() > 0.01 ? player.move : new THREE.Vector3());
     }
     if (e.code === 'KeyE') player.pressGrab();
@@ -382,16 +383,20 @@ async function init(): Promise<void> {
     },
   };
 
+  function readMove(): void {
+    fwd.subVectors(foe.pos, player.pos).setY(0).normalize();
+    right.set(-fwd.z, 0, fwd.x);
+    const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    player.move.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, r);
+  }
+
   function step(dt: number): void {
     tmp.subVectors(foe.pos, player.pos).setY(0).normalize();
     fwd.copy(tmp);
     right.set(-fwd.z, 0, fwd.x);
     if (autoAi) autoAi.update(dt);
-    else {
-      const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-      const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-      player.move.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, r);
-    }
+    else readMove();
     if (started) ai.update(dt);
     if (player.state === 'grab' && player.grabPhase === 'hold' && !auto) player.throwLane = flickAt(performance.now()) ?? lastFlick;
     player.update(dt);
