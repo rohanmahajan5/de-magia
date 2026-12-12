@@ -10,6 +10,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@dgreenheck/three-pinata": "^2.0.1",
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "cannon-es": "^0.20.0",
+    "jolt-physics": "^1.1.2",
     "three": "^0.172.0"
   },
   "devDependencies": {
