@@ -198,6 +198,7 @@ async function setupGhost(e: Entry) {
   if (ghostHelper) { scene.remove(ghostHelper); ghostHelper.dispose(); ghostHelper = null; }
   if (e.src !== 'kaykit' && e.src !== 'cmu' && e.src !== 'bandai') return;
   const s = await source(e);
+  s.root.removeFromParent();
   const box = new THREE.Box3();
   const pm = new THREE.AnimationMixer(s.root);
   pm.clipAction(s.clips.get(e.clips[0])!).play(); pm.setTime(e.range?.[0] ?? 0);
