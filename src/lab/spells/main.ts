@@ -61,7 +61,7 @@ function load(): Save {
   return { progress: { ...START_PROGRESS }, cycles: defaultCycles(START_PROGRESS), insight: 6 };
 }
 const state = load();
-const save = (): void => localStorage.setItem(SAVE, JSON.stringify(state));
+const save = (): void => { try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch { /* storage blocked: play without saving */ } };
 let tree: TraditionId = 'kabbalah';
 let selected: SpellDef = treeOf(tree)[0];
 let pool = poolMax(state.progress);
@@ -437,7 +437,7 @@ async function boot(): Promise<void> {
 
   ($('style') as HTMLSelectElement).onchange = (e) => { fxStyle = (e.target as HTMLSelectElement).value as FxStyle; fx.style = fxStyle; };
   ($('stage') as HTMLSelectElement).onchange = (e) => stage.set((e.target as HTMLSelectElement).value as StageName);
-  $('unlock-all').onclick = () => { state.progress = { kabbalah: MAX_TIER, vedic: MAX_TIER, daoist: MAX_TIER }; state.cycles = defaultCycles(state.progress); save(); renderTrees(); renderDetail(); };
+  $('unlock-all').onclick = () => { state.progress = { kabbalah: MAX_TIER, vedic: MAX_TIER, daoist: MAX_TIER }; save(); renderTrees(); renderDetail(); };
   $('reset').onclick = () => { state.progress = { ...START_PROGRESS }; state.cycles = defaultCycles(state.progress); state.insight = 6; pool = poolMax(state.progress); save(); select(treeOf(tree)[0]); };
 
   if (query.has('clean')) document.body.classList.add('clean');
