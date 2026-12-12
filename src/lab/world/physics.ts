@@ -101,6 +101,8 @@ function collectBones(root: THREE.Object3D): Map<string, THREE.Bone> {
     const orig = o.userData.name as string | undefined;
     if (orig) bones.set(orig, bone);
     bones.set(o.name, bone);
+    const dotted = o.name.replace(/^(DEF-[a-z_]+)([LR]|\d{3})$/, '$1.$2');
+    if (dotted !== o.name && !bones.has(dotted)) bones.set(dotted, bone);
   });
   return bones;
 }
