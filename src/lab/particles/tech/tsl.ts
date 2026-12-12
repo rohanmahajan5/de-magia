@@ -56,7 +56,7 @@ async function create(effect: EffectId, ctx: Ctx): Promise<Instance> {
     const next = age.add(uDt).toVar();
     If(age.lessThan(0), () => {
       If(age.lessThan(-100), () => {
-        next.assign(select(uFire.greaterThan(0.5), rnd(1).mul(-0.05), age));
+        next.assign(age);
       });
       If(next.greaterThanEqual(0), () => {
         // spawn
@@ -83,6 +83,10 @@ async function create(effect: EffectId, ctx: Ctx): Promise<Instance> {
       If(next.greaterThan(I.y), () => {
         next.assign(p.oneShot ? -1000 : -1e-4);
       });
+    });
+    // a (re)fire pulse restarts every particle, live ones included
+    If(uFire.greaterThan(0.5), () => {
+      next.assign(rnd(1).mul(-0.05).sub(1e-4));
     });
     I.x.assign(next);
   })().compute(count);

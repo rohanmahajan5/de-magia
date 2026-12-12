@@ -17,8 +17,10 @@ uniform float uFire;
 float stepAge(float age, float life, vec3 r, out bool spawn) {
   spawn = false;
   float na = age + uDt;
+  // a (re)fire pulse restarts every particle, live ones included
+  if (uFire > 0.5) return -r.x * 0.05 - 0.0001;
   if (age < 0.0) {
-    if (age < -100.0) na = uFire > 0.5 ? -r.x * 0.05 : age;
+    if (age < -100.0) na = age;
     if (na >= 0.0) { spawn = true; na = 0.0; }
   } else if (na > life) {
     na = uOneShot > 0.5 ? DORMANT : -0.0001;
