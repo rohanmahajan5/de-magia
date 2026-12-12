@@ -13,6 +13,7 @@ import { U as skyU } from '../sky/shared';
 import { renameUal2Clip } from '../animsets/retarget';
 import { Retargeter } from '../styles/retarget';
 import { FxRunner, type FxHandle } from './fx';
+import { WeaponsRig, type CharId, type Weapon, type WeaponPoseInput } from './weapons';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
@@ -31,7 +32,6 @@ const DASH_TIME = 0.55;
 const TAP_MS = 180;
 const MELEE_REACH = 2.4;
 
-type Weapon = 'fists' | 'sword' | 'staff';
 type SpellId = 'bolt' | 'beam' | 'lightning' | 'phalanx' | 'sigil' | 'ward';
 const HOLD_MS = 190;
 const CHARGE_MS = 1300;
@@ -63,7 +63,6 @@ const WHEEL: { label: string; weapon: Weapon; spell?: SpellId }[] = [
   { label: 'Ward', weapon: 'staff', spell: 'ward' },
 ];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
-type CharId = 'vita' | 'mannequin';
 
 const view = document.getElementById('view')!;
 const statusEl = document.getElementById('status')!;
@@ -786,45 +785,14 @@ async function init(): Promise<void> {
   let fistCombo = 0;
   let lastAttackAt = 0;
 
-  // Attach Blender-authored Sword & Staff to BOTH mannequin right hand and Vita right hand
-  const prepWeapon = (src: THREE.Object3D, scale: number, rx: number, ry: number, rz: number, py: number) => {
-    const g = src.clone(true);
-    prep(g);
-    g.scale.setScalar(scale);
-    g.rotation.set(rx, ry, rz);
-    g.position.set(0, py, 0.03);
-    return g;
-  };
-  const swordM = prepWeapon(swordGltf.scene, 0.9, Math.PI / 2, 0, 0, 0.08);
-  const swordV = prepWeapon(swordGltf.scene, 0.85, Math.PI / 2, 0, 0, 0.06);
-  const staffM = prepWeapon(staffGltf.scene, 0.85, Math.PI / 2, 0, 0, 0.08);
-  const staffV = prepWeapon(staffGltf.scene, 0.82, Math.PI / 2, 0, 0, 0.06);
-  const staffTipM = new THREE.Object3D();
-  staffTipM.position.set(0, 1.35, 0);
-  staffM.add(staffTipM);
-  const staffTipV = new THREE.Object3D();
-  staffTipV.position.set(0, 1.35, 0);
-  staffV.add(staffTipV);
-
   const bones = new Map<string, THREE.Bone>();
-  let handM: THREE.Object3D | undefined;
   body.traverse((n) => {
     if ((n as THREE.Bone).isBone) bones.set(n.name, n as THREE.Bone);
-    if (/hand\.?R$/i.test(n.name)) handM = n;
   });
-  let handV: THREE.Object3D | undefined;
-  vita.traverse((n) => {
-    if (n.name === 'J_Bip_R_Hand') handV = n;
-  });
-  handM?.add(swordM, staffM);
-  handV?.add(swordV, staffV);
 
   const spineBones = ['DEF-spine.001', 'DEF-spine.002', 'DEF-spine.003']
     .map((n) => bones.get(n) ?? bones.get(n.replace('.', '')))
     .filter((b): b is THREE.Bone => !!b);
-  const upperArmR = bones.get('DEF-upper_arm.R') ?? bones.get('DEF-upper_armR');
-  const forearmR = bones.get('DEF-forearm.R') ?? bones.get('DEF-forearmR');
-  const handRBone = bones.get('DEF-hand.R') ?? bones.get('DEF-handR');
 
   function applyChar(id: CharId): void {
     currentChar = id;
@@ -876,8 +844,9 @@ async function init(): Promise<void> {
     }
   }
 
-  // Target sparring dummy on the meadow
+  // Target sparring dummy on the meadow (cloned BEFORE attaching player weapons)
   const dummyBody = SkeletonUtils.clone(body);
+  const weapons = new WeaponsRig({ body, vita, swordScene: swordGltf.scene, staffScene: staffGltf.scene });
   dummyBody.traverse((n) => {
     const m = n as THREE.Mesh;
     if (m.isMesh) {
@@ -1042,11 +1011,7 @@ async function init(): Promise<void> {
   function castSpell(power: number, fromHand: boolean): void {
     const accent = MOODS[currentMood].spellColor;
     const scale = Math.min(2, 0.55 + 0.45 * power);
-    const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
-    const handObj = currentChar === 'vita' ? handV : handM;
-    const src = fromHand && handObj ? handObj : tipObj;
-    const spawn = src.getWorldPosition(new THREE.Vector3());
-    if (spawn.y < player.position.y + 0.9) spawn.y = player.position.y + 1.25;
+    const spawn = weapons.getSpellOrigin(weapon, currentChar, player.position, fromHand);
     const aim = spellAimPoint.clone();
     if (spell === 'bolt') {
       spawnBolt(spawn, 18 * power, 26 + 10 * power, accent, scale, 2.4);
@@ -1127,13 +1092,12 @@ async function init(): Promise<void> {
       playSpellCast(!quick);
       if (!quick) spawnSigilRing(player.position, accent, 0.5, 1.8 + charge, 0.5);
       attackOnHit = () => castSpell(power, quick);
-      if (quick && anim.has('OverhandThrow')) {
-        const ts = 2.6 + Math.random() * 0.7;
-        attackHitAt = 0.62 / ts;
-        anim.playOnce('OverhandThrow', ts, 0.05, done);
+      if (quick) {
+        const qt = weapons.triggerQuickThrow(target, player.position, anim, done);
+        attackHitAt = qt.hitAt;
       } else {
-        attackHitAt = quick ? 0.12 : 0.16;
-        anim.playOnce('Spell_Simple_Shoot', quick ? 1.6 : 1.15, 0.07, done);
+        attackHitAt = 0.16;
+        anim.playOnce('Spell_Simple_Shoot', 1.15, 0.07, done);
       }
     } else if (weapon === 'sword') {
       if (stance && hold) {
@@ -1191,9 +1155,7 @@ async function init(): Promise<void> {
       playSpellCast(true);
       spawnSigilRing(player.position, 0xffcf6e, 0.4, 2 + charge, 0.45);
       attackOnHit = () => {
-        const handObj = currentChar === 'vita' ? handV : handM;
-        const from = handObj ? handObj.getWorldPosition(new THREE.Vector3()) : player.position.clone().setY(player.position.y + 1.35);
-        if (from.y < player.position.y + 0.9) from.y = player.position.y + 1.25;
+        const from = weapons.getSpellOrigin('fists', currentChar, player.position, true);
         spawnBolt(from, 20 + 30 * charge, 22, 0xffcf6e, 0.9 + 0.8 * charge, 0.9 + 0.6 * charge);
       };
       anim.playOnce('Punch_Cross', 1.15, 0.07, done);
@@ -1578,24 +1540,13 @@ async function init(): Promise<void> {
     const jogCut = (SPEED.jog + SPEED.sprint) * 0.5;
     if (!grounded) anim.setLoco('Jump_Loop', 1, 0.12);
     else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? locoDir * THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
-    else if (speed < 0.25) anim.setLoco(
-        aiming
-          ? 'Spell_Simple_Idle_Loop'
-          : stance && weapon === 'sword' && anim.has('Sword_Block')
-            ? 'Sword_Block'
-            : stance && anim.has('Idle_Shield_Loop')
-              ? 'Idle_Shield_Loop'
-              : weapon === 'sword'
-                ? 'Sword_Idle'
-                : 'Idle_Loop'
-      );
+    else if (speed < 0.25) anim.setLoco(weapons.getIdleClip(weapon, aiming, stance, anim));
     else if (speed < walkCut) anim.setLoco('Walk_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.walk, 0.55, 1.4));
     else if (speed < jogCut) anim.setLoco('Jog_Fwd_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.jog, 0.7, 1.3));
     else anim.setLoco('Sprint_Loop', THREE.MathUtils.clamp(speed / clipSpeed.sprint, 0.75, 1.25));
 
     // Weapon visibility
-    swordM.visible = swordV.visible = weapon === 'sword';
-    staffM.visible = staffV.visible = weapon === 'staff';
+    weapons.setVisible(weapon);
 
     // Attack resolution
     if (attackT >= 0) {
@@ -1623,9 +1574,7 @@ async function init(): Promise<void> {
     // Beam: tracks the reticle and ticks damage along its length
     if (beamT >= 0) {
       beamT += dt;
-      const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
-      tipObj.getWorldPosition(beamOrigin);
-      if (beamOrigin.y < player.position.y + 0.9) beamOrigin.y = player.position.y + 1.25;
+      beamOrigin.copy(weapons.getSpellOrigin(weapon, currentChar, player.position));
       beamDir.lerp(tmp.copy(frameAim).sub(beamOrigin).normalize(), Math.min(1, 10 * dt)).normalize();
       beamTick -= dt;
       if (beamT > 0.4 && beamT < 2.0 && beamTick <= 0) {
@@ -1755,17 +1704,26 @@ async function init(): Promise<void> {
       }
     }
 
-    // Raise right arm toward aim target while aiming Staff
-    if (aimBlend > 0.02 && weapon === 'staff' && upperArmR && forearmR && handRBone && dashT <= 0) {
-      player.updateMatrixWorld(true);
-      const shoulderPos = upperArmR.getWorldPosition(new THREE.Vector3());
-      const curArmDir = handRBone.getWorldPosition(new THREE.Vector3()).sub(shoulderPos).normalize();
-      const aimDir = frameAim.clone().sub(shoulderPos).normalize();
-      if (curArmDir.lengthSq() > 1e-4 && aimDir.lengthSq() > 1e-4) {
-        const fullDelta = new THREE.Quaternion().setFromUnitVectors(curArmDir, aimDir);
-        applyWorldDelta(upperArmR, new THREE.Quaternion().slerp(fullDelta, aimBlend * 0.85));
-      }
-    }
+    // Upper-body weapon poses (staff upright idle/aim/charge/quick-throw, sword & fists guard/charge)
+    const poseInput: WeaponPoseInput = {
+      dt,
+      elapsed,
+      weapon,
+      char: currentChar,
+      aiming,
+      stance,
+      charging,
+      chargeK,
+      aimBlend,
+      speed,
+      grounded,
+      dashing: dashT > 0,
+      attacking,
+      aimPoint: frameAim,
+      playerPos: player.position,
+      playerYaw: yaw,
+    };
+    weapons.applyPose(poseInput);
 
     // 2-bone leg IK foot locking on terrain
     if (footLocks.length) {
@@ -1792,6 +1750,7 @@ async function init(): Promise<void> {
     if (currentChar === 'vita') {
       retargeter.apply();
     }
+    weapons.postRetarget(poseInput);
   }
 
   renderer.setAnimationLoop(() => {
