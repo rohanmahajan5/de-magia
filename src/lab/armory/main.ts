@@ -513,22 +513,36 @@ function renderInspector(): void {
   `;
 }
 
+function restoreFocus(wasTab: boolean, wasVariant: boolean): void {
+  if (wasTab) {
+    classTabsEl.querySelector<HTMLButtonElement>('.class-tab.active')?.focus();
+  } else if (wasVariant) {
+    variantListEl.querySelector<HTMLButtonElement>('.variant-btn.active')?.focus();
+  }
+}
+
 function selectBlueprint(id: WeaponClassId): void {
+  const wasTab = classTabsEl.contains(document.activeElement);
+  const wasVariant = variantListEl.contains(document.activeElement);
   activeBlueprint = getBlueprint(id);
   activeVariant = activeBlueprint.variants[0];
   renderClassTabs();
   renderVariantList();
   renderInspector();
+  restoreFocus(wasTab, wasVariant);
   void loadVariantModel(activeVariant);
 }
 
 function selectVariant(id: string): void {
+  const wasTab = classTabsEl.contains(document.activeElement);
+  const wasVariant = variantListEl.contains(document.activeElement);
   const found = getVariant(id);
   activeBlueprint = found.blueprint;
   activeVariant = found.variant;
   renderClassTabs();
   renderVariantList();
   renderInspector();
+  restoreFocus(wasTab, wasVariant);
   void loadVariantModel(activeVariant);
 }
 
