@@ -244,7 +244,7 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
 
   // ---- arena -------------------------------------------------------------------------------------
   put(own, 'arena_dais', ARENA.x, ARENA.z, 0, { y: ARENA.y });
-  put(kit, 'dao_medallion', ARENA.x, ARENA.z, 0, { y: ARENA.y - 0.3 });
+  put(kit, 'dao_medallion', ARENA.x, ARENA.z, 0, { y: ARENA.y - 0.26 });   // seal face just above the dais core
   for (let k = 0; k < 4; k++) for (const s of [-1, 1]) {       // lamps on the entrance plinths
     const a = k * H + s * 0.33;
     put(own, 'spirit_lamp', ARENA.x + Math.cos(a) * (ARENA.r + 0.32), ARENA.z + Math.sin(a) * (ARENA.r + 0.32), a, { y: ARENA.y + 0.5, s: 1.25, solid: 0.6 });
@@ -444,9 +444,12 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
       y = Math.max(y, THREE.MathUtils.lerp(r.y0, r.y1, along / r.len));
     }
     if (x > BRIDGE.x0 && x < BRIDGE.x1 && Math.abs(z - BRIDGE.z) < BRIDGE.halfW) {
-      const u = (x - bridgeMid) / ((BRIDGE.x1 - BRIDGE.x0) / 2);
-      y = Math.max(y, POND.y + 0.75 + BRIDGE_ARC * (1 - u * u) - 0.05);
+      const u = (x - bridgeMid) / (BRIDGE_LEN / 2);
+      y = Math.max(y, POND.y + 0.75 + BRIDGE_ARC * (1 - u * u) - 0.08);
     }
+    // pavilion plinth: step (0.2) then paved floor (0.47) above the kit piece's base
+    const pr = Math.hypot(x - POND.x, z - POND.z);
+    if (pr < 3.5) y = Math.max(y, ISLAND_Y - 0.05 + (pr < 2.95 ? 0.47 : 0.2));
     return y;
   };
   const grassMask = (x: number, z: number) => {
@@ -520,6 +523,7 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
     vista: [16, 19, -44, -2, 0, 12],
   };
   const view = VIEWS[new URLSearchParams(location.search).get('view') ?? ''];
+  let rtChecked = false;
   const prepass = (renderer: THREE.WebGLRenderer, sc: THREE.Scene, camera: THREE.PerspectiveCamera) => {
     if (view) {
       camera.position.set(view[0], heightAt(view[0], view[2]) + view[1], view[2]);
@@ -530,6 +534,11 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
     water.mesh.visible = dist <= 140;
     if (dist > 140) return;
     water.mesh.visible = false;
+    if (!rtChecked) {
+      rtChecked = true;
+      // no renderable half-float targets (the case WorldPost falls back on): use an 8-bit scene target
+      if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) rig.sceneRT.texture.type = THREE.UnsignedByteType;
+    }
     renderer.getDrawingBufferSize(size);
     if (rig.sceneRT.width !== size.x || rig.sceneRT.height !== size.y) rig.sceneRT.setSize(size.x, size.y);
     rig.uniforms.uRes.value.copy(size);
@@ -550,4 +559,6 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
   return { heightAt, grassMask, collide, update, prepass };
 }
 
-const BRIDGE_ARC = 1.0;
+// dao_footbridge in the kit: 8 m span, deck crest 1.3 m above its ends
+const BRIDGE_ARC = 1.3;
+const BRIDGE_LEN = 8.0;
