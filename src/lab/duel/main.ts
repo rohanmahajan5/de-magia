@@ -354,14 +354,9 @@ async function init(): Promise<void> {
   addEventListener('mousemove', (e) => {
     if (auto || (!locked && !start.classList.contains('hidden'))) return;
     if (gesture) {
-      // Camera NEVER turns while LMB or RMB is held; mouse movement drives the center drag marker
+      // Camera NEVER turns while LMB or RMB is held; keep raw displacement so recentering always returns to (0, 0)
       gesture.x += e.movementX;
       gesture.y += e.movementY;
-      const r = Math.hypot(gesture.x, gesture.y);
-      if (r > DRAG_MAX_R) {
-        gesture.x = (gesture.x / r) * DRAG_MAX_R;
-        gesture.y = (gesture.y / r) * DRAG_MAX_R;
-      }
       gesture.lane = laneFromDrag(gesture.x, gesture.y);
       if (gesture.kind === 'block' && !gesture.fired && gesture.lane !== null) {
         player.throwBlock(gesture.lane);
@@ -536,8 +531,10 @@ async function init(): Promise<void> {
       const ring = $('drag-ring');
       ring.setAttribute('stroke-dashoffset', String((289 * (1 - frac)).toFixed(1)));
       const dot = $('drag-dot');
-      dot.style.left = `${(55 + gesture.x * 0.85).toFixed(1)}px`;
-      dot.style.top = `${(55 + gesture.y * 0.85).toFixed(1)}px`;
+      const dr = Math.hypot(gesture.x, gesture.y);
+      const scale = dr > DRAG_MAX_R ? DRAG_MAX_R / dr : 1;
+      dot.style.left = `${(55 + gesture.x * scale * 0.85).toFixed(1)}px`;
+      dot.style.top = `${(55 + gesture.y * scale * 0.85).toFixed(1)}px`;
       pad.querySelectorAll<HTMLElement>('.dp-dir').forEach((el) => {
         el.classList.toggle('sel', el.dataset.d === gesture!.lane);
       });
