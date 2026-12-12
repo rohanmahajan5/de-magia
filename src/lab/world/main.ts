@@ -912,7 +912,7 @@ async function init(): Promise<void> {
   function hitDummy(dmg: number, heavy = false): void {
     if (dummyDown > 0) return;
     playHit(heavy);
-    impactAt(new THREE.Vector3(dummy.position.x, dummy.position.y + 1.15, dummy.position.z), MOODS[currentMood].spellColor, heavy ? 1.2 : 0.8);
+    impactAt(new THREE.Vector3(dummy.position.x, dummy.position.y + 1.15, dummy.position.z), MOODS[currentMood].spellColor, heavy ? 0.75 : 0.5);
     dummyHp = Math.max(0, dummyHp - dmg);
     hpFill.style.width = `${dummyHp}%`;
     if (dummyHp <= 0) {
@@ -1060,7 +1060,7 @@ async function init(): Promise<void> {
       fx.play('beam', {
         life: 2.5,
         follow: true,
-        params: { scale },
+        params: { scale: 0.3 + 0.15 * power },
         place: (h) => {
           h.quaternion.setFromUnitVectors(xAxis, beamDir);
           h.position.copy(beamOrigin).sub(new THREE.Vector3(-5.5, 1.5, 0).applyQuaternion(h.quaternion));
@@ -1465,7 +1465,7 @@ async function init(): Promise<void> {
     const wasCharging = charging;
     charging = heldMs >= HOLD_MS && !anim.busy && grounded && dashT <= 0;
     if (charging && !wasCharging) {
-      chargeFx = fx.play('charge', { life: 4, follow: true, params: { scale: 0.7 }, place: (h) => { h.position.copy(player.position); h.rotation.y = yaw; } });
+      chargeFx = fx.play('charge', { life: 4, follow: true, params: { scale: 0.35 }, place: (h) => { h.position.copy(player.position); h.rotation.y = yaw; } });
     } else if (!charging && chargeFx) {
       chargeFx.stop();
       chargeFx = null;
@@ -1651,7 +1651,7 @@ async function init(): Promise<void> {
         Math.hypot(p.x - dummy.position.x, p.z - dummy.position.z) < 0.6;
       const hitGround = p.y <= heightAt(p.x, p.z) + 0.14;
       if (hitDummyNow) hitDummy(b.dmg, b.dmg >= 26);
-      else if (hitGround) impactAt(p, b.color, 0.8);
+      else if (hitGround) impactAt(p, b.color, 0.5);
       if (hitDummyNow || hitGround || b.life <= 0) {
         disposeTree(b.mesh);
         disposeTree(b.tail.mesh);
