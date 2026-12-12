@@ -564,6 +564,14 @@ class Animator {
       o.crossFadeTo(this.loco, fade, false);
     } else o.fadeOut(fade);
   }
+
+  resetForExternal(): void {
+    this.oneShot = undefined;
+    this.onDone = undefined;
+    this.upper = undefined;
+    this.upperDone = undefined;
+    this.mixer.stopAllAction();
+  }
 }
 
 /** Ribbon swept by the real blade: each frame adds the blade's base and tip, so the arc is the swing itself. */
@@ -1083,7 +1091,8 @@ async function init(): Promise<void> {
       vel.set(0, 0, 0);
       locked = true;
       if (weapon !== 'sword') equip('sword');
-      anim.mixer.stopAllAction();
+      interruptAttack();
+      anim.resetForExternal();
     },
     onExit: (outYaw, outPitch) => {
       locked = false;
