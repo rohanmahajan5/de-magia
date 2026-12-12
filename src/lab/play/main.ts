@@ -740,6 +740,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
               : hand
                 ? hand.getWorldPosition(new THREE.Vector3())
                 : player.position.clone().setY(player.position.y + 1.35);
+          if (spawn.y < player.position.y + 0.9) spawn.y = player.position.y + 1.25;
           const shotDir = spellAimPoint.clone().sub(spawn).normalize();
           m.position.copy(spawn);
           const light = new THREE.PointLight(isKi ? 0xffcf6e : 0x8fd0ff, 6, 6);
