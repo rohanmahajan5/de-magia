@@ -165,6 +165,7 @@ export interface FlickState {
   sequence: FlickDir[];
   step: number;
   hub: Vec2;
+  hubInitialized: boolean;
   cursor: Vec2;
   scores: number[];
   mistakes: number;
@@ -326,6 +327,7 @@ export function createSession(
         sequence,
         step: 0,
         hub: { x: 0, y: 0 },
+        hubInitialized: false,
         cursor: { x: 0, y: 0 },
         scores: [],
         mistakes: 0,
@@ -447,6 +449,7 @@ export function handlePointerDown(session: IncantSession, x: number, y: number):
 
   if (st.kind === 'flick') {
     st.hub = { x, y };
+    st.hubInitialized = true;
     st.cursor = { x, y };
     return null;
   }
@@ -494,6 +497,12 @@ export function handlePointerMove(session: IncantSession, x: number, y: number):
   }
 
   if (st.kind === 'flick') {
+    if (!st.hubInitialized) {
+      st.hub = { x, y };
+      st.cursor = { x, y };
+      st.hubInitialized = true;
+      return null;
+    }
     st.cursor = { x, y };
     if (st.cooldown > 0) return null;
     const dx = x - st.hub.x;
