@@ -99,7 +99,7 @@ export function createPhalanx(ctx: FxContext): Effect {
         pops[i].material.uniforms.uScale.value = p.scale * 2.2 * Math.sin(appear * Math.PI);
         pops[i].material.uniforms.uOpacity.value = appear > 0 && appear < 1 ? 1 : 0;
         trails[i].u.uOpacity.value = fly > 0 ? 1 : 0;
-        trails[i].push(fly >= 1 ? target : pos);
+        if (dt > 0) trails[i].push(fly >= 1 ? target : pos);
         if (fly >= 1 && !landed[i]) {
           landed[i] = true;
           const at = pos.clone();

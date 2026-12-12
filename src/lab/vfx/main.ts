@@ -122,9 +122,9 @@ function step(dtRaw: number, draw = true): void {
   stage.update(dt);
   if (fx) {
     since += dt;
-    const period = def.period / (typeof params.speed === 'number' ? params.speed : 1);
+    const period = def.loopPeriod?.(params) ?? def.period;
     if (loop && def.period > 0 && since > period) { fx.trigger(); since = 0; }
-    if (dt > 0) fx.update(dt, G.uTime.value);
+    fx.update(dt, G.uTime.value);
   }
   if (!draw) return;
   controls.update();

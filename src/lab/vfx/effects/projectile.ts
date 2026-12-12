@@ -36,7 +36,7 @@ export function createProjectile(ctx: FxContext): Effect {
         pos.lerpVectors(from, to, k);
         pos.y += Math.sin(k * Math.PI * 3) * 0.12; pos.z += Math.cos(k * Math.PI * 2.5) * 0.25;
         head.position.copy(pos);
-        tail.push(pos);
+        if (dt > 0) tail.push(pos);
         wake.stream(p.style === 'ink' ? 60 : 130, dt, (e) => {
           e.pos.copy(pos).add(randDir(tmp).multiplyScalar(0.12 * p.scale));
           randDir(e.vel).multiplyScalar(rand(0.2, 1.2)).x -= 2.5;
@@ -51,7 +51,7 @@ export function createProjectile(ctx: FxContext): Effect {
         const b = (t - dur / speed) / 0.6;
         burst.material.uniforms.uFrame.value = b * 63;
         if (b > 1) burst.visible = false;
-        tail.push(to);
+        if (dt > 0) tail.push(to);
       }
       t += dt;
     },
@@ -64,6 +64,7 @@ export const projectile: EffectDef = {
   blurb: 'Billboard shader head, camera-facing ribbon tail, GPU particle wake, flipbook pop on arrival.',
   ref: 'ER Glintstone Pebble / Cometshard (white-hot point, teal light, shard wake); Genshin catalyst normal attacks (flat bright orb, star flare).',
   period: 2.1,
+  loopPeriod: (p) => 1.25 / Number(p.speed ?? 1) + 0.85,
   camera: { pos: [0, 2.2, 9], target: [0, 1.4, 0] },
   defaults: { style: 'glintstone', color: '#39d0ff', color2: '#b8fff4', scale: 1, intensity: 1, speed: 1 },
   palettes: { radiant: ['#ff8a2a', '#ffe36b'], glintstone: ['#39d0ff', '#b8fff4'], ink: ['#1c2a4a', '#ff4a3a'] },

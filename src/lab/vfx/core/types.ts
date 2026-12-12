@@ -50,6 +50,8 @@ export interface EffectDef {
   ref: string;
   /** Seconds between automatic re-triggers when looping; 0 = continuous. */
   period: number;
+  /** Loop interval when it depends on the parameters; falls back to `period`. */
+  loopPeriod?: (p: FxParams) => number;
   dummy?: boolean;
   camera?: { pos: [number, number, number]; target: [number, number, number] };
   defaults: FxParams;
