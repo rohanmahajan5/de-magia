@@ -139,3 +139,7 @@
 #duel-mine .chev.right { left: 120px; top: 0; transform: rotate(135deg); }
 #duel-mine[data-dir='left'] .chev.left, #duel-mine[data-dir='top'] .chev.top, #duel-mine[data-dir='right'] .chev.right { border-color: #7fd0ff; border-width: 9px 0 0 9px; filter: drop-shadow(0 0 8px rgba(110, 200, 255, 1)); }
 #duel-mine .lbl { position: absolute; left: -90px; width: 180px; top: 96px; text-align: center; font: 600 12px system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #bfe6ff; text-shadow: 0 1px 3px #000; }
+
+#duel-mine.atk[data-dir='left'] .chev.left, #duel-mine.atk[data-dir='top'] .chev.top, #duel-mine.atk[data-dir='right'] .chev.right { border-color: #ffd36a; filter: drop-shadow(0 0 8px rgba(255, 200, 90, 1)); }
+#duel-mine.atk .lbl { color: #ffe2a0; }
+#duel-guard .chev.blocking { border-color: #7fd0ff; border-width: 8px 0 0 8px; filter: drop-shadow(0 0 6px rgba(110, 200, 255, 1)); }

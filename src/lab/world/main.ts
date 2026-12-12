@@ -76,7 +76,7 @@ const TUTORIAL: { on: string; text: string }[] = [
   { on: 'weapon-sword', text: 'Press <kbd>2</kbd> to draw the Sword. (<kbd>1</kbd> Fists, <kbd>3</kbd> Staff; the bar at the bottom shows what you hold.)' },
   { on: 'melee-quick', text: 'Tap <kbd>Left click</kbd> to slash. Keep tapping for a 3-hit combo.' },
   { on: 'melee-charged', text: 'Hold <kbd>Left click</kbd>, then release, for a heavy attack. Longer hold hits harder.' },
-  { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy.' },
+  { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy. Your attacks also go into the lane you last flicked: the enemy only blocks it if its blue arrow is on that lane.' },
   { on: 'melee-stance', text: 'While guarding, <kbd>Left click</kbd> for a different attack.' },
   { on: 'weapon-staff', text: 'Press <kbd>3</kbd> for the Staff. It casts your current spell at the dot.' },
   { on: 'cast-quick', text: 'Tap <kbd>Left click</kbd> to cast at the dot. Exact when you stand or walk, less accurate the faster you run.' },
@@ -1040,8 +1040,8 @@ async function init(): Promise<void> {
     fx.play('impact', { life: 0.9, pool: 4, params: { color: hex(color), scale }, place: (h) => h.position.set(at.x, at.y - 1.5, at.z) });
   }
 
-  function hitDummy(dmg: number, heavy = false, from: THREE.Vector3 = player.position): void {
-    const r = duel.hit(dmg, heavy);
+  function hitDummy(dmg: number, heavy = false, from: THREE.Vector3 = player.position, melee = false): void {
+    const r = duel.hit(dmg, heavy, melee);
     if (r === 'none' || r === 'dodged') return;
     playHit(heavy || r === 'blocked');
     const hitPos = duel.chest();
@@ -1161,7 +1161,7 @@ async function init(): Promise<void> {
     physics.impulseAt(strikePt, heavy ? 2.4 : 1.5, heavy ? 6.5 : 2.2, { dir: fwd });
     const dx = dummy.position.x - player.position.x;
     const dz = dummy.position.z - player.position.z;
-    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy, player.position);
+    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy, player.position, true);
   }
 
   function slashFx(scale = 1): void {

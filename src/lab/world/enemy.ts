@@ -282,6 +282,9 @@ export class Duelist {
   private stanceAt = -10;
   private guard: GuardDir = 'top';
   private guardAt = -10;
+  /** Lane the player's current melee attack was thrown into, and the lane the duelist's block covers. */
+  private playerLane: GuardDir = 'top';
+  private blockLane: GuardDir = 'top';
   /** The player's own guard channel, drawn around the player rather than on the enemy. */
   private mine!: HTMLDivElement;
   private flick = new THREE.Vector2();
@@ -372,7 +375,6 @@ export class Duelist {
 
     // Guard direction: flick the mouse left / up / right while RMB is held.
     addEventListener('mousemove', (e) => {
-      if (!this.stanceNow) return;
       this.flick.x += e.movementX || 0;
       this.flick.y += e.movementY || 0;
     });
@@ -395,10 +397,12 @@ export class Duelist {
   }
 
   /** Damage from any player attack or spell. */
-  hit(dmg: number, heavy = false): HitResult {
+  hit(dmg: number, heavy = false, melee = false): HitResult {
     if (this.down) return 'none';
     if (this.state === 'dodge' && this.stateT < 0.55) return 'dodged';
-    if (this.state === 'guard' && this.facingPlayer(1.3)) {
+    const wrongLane = melee && this.state === 'guard' && this.blockLane !== this.playerLane;
+    if (wrongLane) this.callout(`Through on the ${this.playerLane}`, 'parry');
+    if (this.state === 'guard' && this.facingPlayer(1.3) && !wrongLane) {
       this.rig.play('Sword_Block', 0.08, 1.4, 0.05);
       this.stateT = Math.min(this.stateT, 0.2);
       this.hp = Math.max(1, this.hp - dmg * 0.05);
@@ -450,10 +454,12 @@ export class Duelist {
 
     // Player reading: react to the start of a player attack with a block or a side-step.
     if (f.attacking && !this.prevAttacking && dist < 4.2 && (this.state === 'circle' || this.state === 'approach' || this.state === 'recover' && this.stateT > 0.3)) {
+      this.playerLane = this.guard;
       const r = Math.random();
       if (r < 0.34) this.startGuard();
       else if (r < 0.52 && this.t - this.lastDodge > 2.5) this.startDodge(faceYaw);
     }
+    if (f.attacking && !this.prevAttacking) this.playerLane = this.guard;
     this.prevAttacking = f.attacking;
 
     if (this.playerHp <= 0) {
@@ -834,6 +840,9 @@ export class Duelist {
     this.clearTell();
     this.attack = null;
     this.chain = 0;
+    // It reads the player's lane most of the time; otherwise it guesses and can be hit round the block.
+    const lanes: GuardDir[] = ['left', 'top', 'right'];
+    this.blockLane = Math.random() < 0.6 ? this.playerLane : lanes[Math.floor(Math.random() * 3)];
     this.enter('guard');
     this.vel.set(0, 0, 0);
     this.rig.play('Sword_Block', 0, 1.1, 0.06);
@@ -914,10 +923,6 @@ export class Duelist {
   private readGuard(dt: number, f: DuelFrame): void {
     if (f.stance && !this.prevStance) this.stanceAt = this.t;
     this.prevStance = f.stance;
-    if (!f.stance) {
-      this.flick.set(0, 0);
-      return;
-    }
     if (this.flick.length() > 26) {
       const next: GuardDir = Math.abs(this.flick.x) > Math.abs(this.flick.y) * 0.8 ? (this.flick.x < 0 ? 'left' : 'right') : this.flick.y < 0 ? 'top' : this.guard;
       if (next !== this.guard) {
@@ -968,9 +973,11 @@ export class Duelist {
       this.calloutT -= 1 / 60;
       if (this.calloutT <= 0) this.hud.callout.classList.remove('show');
     }
-    this.mine.classList.toggle('show', f.stance && this.playerHp > 0);
-    this.mine.dataset.dir = this.guard;
-    this.mine.querySelector('.lbl')!.textContent = `Guarding ${this.guard}`;
+    this.mine.classList.toggle('show', (f.stance || f.attacking) && this.playerHp > 0);
+    this.mine.classList.toggle('atk', f.attacking);
+    const lane = f.attacking ? this.playerLane : this.guard;
+    this.mine.dataset.dir = lane;
+    this.mine.querySelector('.lbl')!.textContent = `${f.attacking ? 'Attacking' : 'Guarding'} ${lane}`;
     const g = this.hud.guard;
     const show = !this.down && dist < 9 && this.playerHp > 0;
     const p = this.chest().project(this.o.camera);
@@ -988,6 +995,7 @@ export class Duelist {
       const c = this.hud.chev[d];
       c.classList.toggle('mine', f.stance && d === this.guard);
       c.classList.toggle('incoming', !!a && a.dir === d);
+      c.classList.toggle('blocking', this.state === 'guard' && d === this.blockLane);
       c.classList.toggle('unblockable', !!a?.unblockable);
       c.classList.toggle('now', !!late && a?.dir === d);
     }
