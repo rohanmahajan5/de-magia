@@ -247,7 +247,8 @@ function waterfallDemo(ctx: Ctx): DemoInstance {
   const params = { spray: true };
   ctx.gui.add(params, 'spray').onChange((v: boolean) => spray.forEach((p) => (p.s.visible = v)));
   ctx.gui.add(front, 'visible').name('front streak layer');
-  ctx.gui.add((back.material as THREE.ShaderMaterial).uniforms.uSpeed, 'value', 0, 3).name('fall speed');
+  const fu = (front.material as THREE.ShaderMaterial).uniforms.uSpeed;
+  ctx.gui.add((back.material as THREE.ShaderMaterial).uniforms.uSpeed, 'value', 0, 3).name('fall speed').onChange((v: number) => (fu.value = v * 1.35));
   ctx.gui.add((back.material as THREE.ShaderMaterial).uniforms.uThresh, 'value', 0.3, 0.8).name('white amount (inv)');
   const f = ctx.gui.addFolder('pool water'); f.close();
   waterGui({ ...ctx, gui: f }, pool);

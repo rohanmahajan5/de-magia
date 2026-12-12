@@ -168,9 +168,10 @@ void main(){
     vec3 fnz = texture2D(tNoise, fuv + uWind*uTime*1.5).rgb;
   #endif
   float cells = fnz.r*0.75 + fnz.g*0.25;
-  float shore = 1.-smoothstep(0., uFoamWidth, d0);
+  float fwid = max(uFoamWidth, 1e-3);
+  float shore = 1.-smoothstep(0., fwid, d0);
   // lapping lines that travel towards the shore, as on Genshin beaches
-  float lap = sin(d0/uFoamWidth*6.2831*uFoamLines + uTime*1.3 + fnz.g*2.5)*.5+.5;
+  float lap = sin(d0/fwid*6.2831*uFoamLines + uTime*1.3 + fnz.g*2.5)*.5+.5;
   float foam = smoothstep(cells-0.06, cells+0.06, shore*shore*1.25);
   foam = max(foam, smoothstep(0.80,0.92,lap)*shore*step(0.5,uFoamLines)*smoothstep(0.25,0.6,cells+shore*0.5));
   foam = max(foam, smoothstep(cells-0.08, cells+0.08, foamExtra*0.6));
