@@ -483,7 +483,6 @@ export const WEAPON_BLUEPRINTS: WeaponBlueprint[] = [
             'Snap Shot suffers zero movement bloom and refunds 20% of its stamina cost on hit.',
           moveOverride: {
             name: 'Nimble Snap',
-            staminaCostDelta: -2,
             addProperties: ['Zero move bloom', '20% stamina refund'],
           },
           params: { moveSpreadMult: 0, staminaRefundOnHit: 0.2 },

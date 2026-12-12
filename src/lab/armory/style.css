@@ -488,3 +488,38 @@ html, body {
     width: 210px;
   }
 }
+
+@media (max-width: 720px) {
+  #title p {
+    display: none;
+  }
+  #left-rail {
+    top: 56px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: none;
+    gap: 6px;
+  }
+  #blueprint-note {
+    display: none;
+  }
+  #variant-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
+  }
+  .variant-btn {
+    min-width: 150px;
+    flex-shrink: 0;
+  }
+  #inspector {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 68px;
+    width: auto;
+    max-height: 36vh;
+  }
+}

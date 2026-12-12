@@ -513,22 +513,42 @@ function renderInspector(): void {
   `;
 }
 
+function getKeyboardFocusZone(): 'tab' | 'variant' | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.matches(':focus-visible')) return null;
+  if (classTabsEl.contains(active)) return 'tab';
+  if (variantListEl.contains(active)) return 'variant';
+  return null;
+}
+
+function restoreFocus(zone: 'tab' | 'variant' | null): void {
+  if (zone === 'tab') {
+    classTabsEl.querySelector<HTMLButtonElement>('.class-tab.active')?.focus();
+  } else if (zone === 'variant') {
+    variantListEl.querySelector<HTMLButtonElement>('.variant-btn.active')?.focus();
+  }
+}
+
 function selectBlueprint(id: WeaponClassId): void {
+  const focusZone = getKeyboardFocusZone();
   activeBlueprint = getBlueprint(id);
   activeVariant = activeBlueprint.variants[0];
   renderClassTabs();
   renderVariantList();
   renderInspector();
+  restoreFocus(focusZone);
   void loadVariantModel(activeVariant);
 }
 
 function selectVariant(id: string): void {
+  const focusZone = getKeyboardFocusZone();
   const found = getVariant(id);
   activeBlueprint = found.blueprint;
   activeVariant = found.variant;
   renderClassTabs();
   renderVariantList();
   renderInspector();
+  restoreFocus(focusZone);
   void loadVariantModel(activeVariant);
 }
 
@@ -557,6 +577,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyQ' || e.code === 'ArrowLeft') cycleVariant(-1);
   else if (e.code === 'KeyE' || e.code === 'ArrowRight') cycleVariant(1);
   else if (e.code === 'Space') {
+    if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) return;
     e.preventDefault();
     spinInput.checked = !spinInput.checked;
   } else if (e.code === 'KeyR') {
