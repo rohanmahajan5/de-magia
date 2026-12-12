@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Duel Lab</title>
+    <link rel="stylesheet" href="/src/lab/duel/duel.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="vignette"></div>
+
+    <div id="bars">
+      <div class="bar me">
+        <div class="name">You <span id="score-me" class="pips"></span></div>
+        <div class="hp"><div class="lag" id="hp-me-lag"></div><div class="fill" id="hp-me"></div></div>
+        <div class="st"><div class="fill" id="st-me"></div></div>
+      </div>
+      <div class="bar foe">
+        <div class="name"><span id="score-foe" class="pips"></span> <span id="foe-name">Duelist</span></div>
+        <div class="hp"><div class="lag" id="hp-foe-lag"></div><div class="fill" id="hp-foe"></div></div>
+        <div class="st"><div class="fill" id="st-foe"></div></div>
+      </div>
+    </div>
+
+    <div class="guard" id="gw-foe"></div>
+    <div class="guard" id="gw-me"></div>
+    <div id="callout"></div>
+    <div id="banner"></div>
+
+    <div id="panel">
+      <div class="row"><span class="label">Tuning</span><span id="tunings"></span><kbd>T</kbd></div>
+      <div class="note" id="tuning-note"></div>
+      <div class="row"><span class="label">Opponent</span><span id="levels"></span><kbd>Y</kbd></div>
+      <div class="row"><span class="label">Training</span><button id="passive">Opponent only defends</button><kbd>P</kbd><a class="hub" href="/lab/">All Labs</a></div>
+    </div>
+
+    <div id="help">
+      <b>Hold right click</b> duel stance, locked on &nbsp;·&nbsp; <b>move mouse</b> left / up / right to set guard<br />
+      <b>Left click</b> light &nbsp;·&nbsp; <b>hold left click</b> heavy, longer hold hits harder<br />
+      <b>Block</b>: match the red side &nbsp;·&nbsp; <b>Parry</b>: release a heavy from the red side as it flashes<br />
+      <b>Feint</b>: let go of right click during a heavy wind-up &nbsp;·&nbsp; <b>Guard break</b>: tap right click<br />
+      WASD step &nbsp;·&nbsp; Space dodge &nbsp;·&nbsp; Esc frees the mouse
+    </div>
+
+    <div id="start"><div><h1>Duel Lab</h1><p id="start-text">Loading…</p></div></div>
+    <script type="module" src="/src/lab/duel/main.ts"></script>
+  </body>
+</html>
