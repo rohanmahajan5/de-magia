@@ -1728,6 +1728,7 @@ async function init(): Promise<void> {
     invEl.querySelectorAll<HTMLElement>('[data-tree-head]').forEach((h) => h.classList.toggle('current', Number(h.dataset.treeHead) === treeIdx));
   }
   function equip(w: Weapon): void {
+    if (duelMode.active && w !== 'sword') duelMode.exit(true);
     weapon = w;
     tut(`weapon-${w}`);
     refreshInventory();
