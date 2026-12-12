@@ -54,8 +54,25 @@ let hitstop = 0;
 let shake = 0;
 let hurt = 0;
 let locked = false;
-const flickVec = new THREE.Vector2();
-let aimDir: Dir = 'top';
+interface DragGesture {
+  kind: 'attack' | 'block';
+  x: number;
+  y: number;
+  lane: Dir | null;
+  holdMs: number;
+  fired: boolean;
+}
+const DRAG_DEADZONE = 14;
+const DRAG_MAX_R = 40;
+let gesture: DragGesture | null = null;
+let camYawOffset = 0;
+
+function laneFromDrag(x: number, y: number): Dir | null {
+  const r = Math.hypot(x, y);
+  if (r < DRAG_DEADZONE) return null;
+  if (-y > Math.abs(x) * 0.8) return 'top';
+  return x < 0 ? 'left' : 'right';
+}
 const score = { me: 0, foe: 0 };
 let roundOver = 0;
 let lastParryWarn: unknown = null;
@@ -129,6 +146,7 @@ async function init(): Promise<void> {
     player.reset(0, -2.2, 0);
     foe.reset(0, 2.2, Math.PI);
     ai.reset();
+    gesture = null;
     roundOver = 0;
     $('banner').classList.remove('show');
   }
@@ -279,7 +297,7 @@ async function init(): Promise<void> {
   };
   player.emit = foe.emit = onEvent;
 
-  // ---------- input: transient flick-directed 3-lane controls ----------
+  // ---------- input: press-hold-drag-to-lane controls ----------
   const canvas = renderer.domElement;
   const start = $('start');
   $('start-text').textContent = auto ? 'Auto-play demo' : 'Ready — click Enter Duel to begin';
@@ -294,6 +312,7 @@ async function init(): Promise<void> {
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
     if (!locked) {
+      gesture = null;
       player.releaseAttack();
       player.setImbueHold(false);
     }
@@ -305,28 +324,52 @@ async function init(): Promise<void> {
     if (!locked && start.classList.contains('hidden')) canvas.requestPointerLock?.();
     if (auto || roundOver > 0 || !start.classList.contains('hidden')) return;
     if (e.button === 0) {
-      player.pressAttack(aimDir, e.timeStamp);
+      // Press & hold LMB: begin charging at the center (camera locked while held)
+      gesture = { kind: 'attack', x: 0, y: 0, lane: null, holdMs: 0, fired: false };
     } else if (e.button === 2) {
-      // During heavy wind-up -> Feint; otherwise -> discrete timed Block in the flicked lane
-      if (!player.feint()) player.throwBlock(aimDir);
+      // During heavy wind-up -> Feint; otherwise -> hold & slight drag for discrete timed Block
+      if (!player.feint()) {
+        gesture = { kind: 'block', x: 0, y: 0, lane: null, holdMs: 0, fired: false };
+      }
     } else if (e.button === 1) {
       e.preventDefault();
+      gesture = null;
       player.guardBreak();
     }
   });
   addEventListener('mouseup', (e) => {
     if (auto) return;
-    if (e.button === 0) player.releaseAttack(e.timeStamp);
+    if (e.button === 0 && gesture?.kind === 'attack') {
+      const g = gesture;
+      gesture = null;
+      if (g.lane !== null) {
+        player.throwChargedAttack(g.lane, g.holdMs);
+      } else if (g.holdMs >= 160) {
+        callout('Cancelled', '#9fb0c8');
+      }
+    } else if (e.button === 2 && gesture?.kind === 'block') {
+      gesture = null;
+    }
   });
   addEventListener('mousemove', (e) => {
     if (auto || (!locked && !start.classList.contains('hidden'))) return;
-    flickVec.x += e.movementX;
-    flickVec.y += e.movementY;
-    if (flickVec.length() > 14) {
-      const ax = Math.abs(flickVec.x);
-      if (-flickVec.y > ax * 0.85) aimDir = 'top';
-      else if (ax > 8) aimDir = flickVec.x < 0 ? 'left' : 'right';
-      flickVec.set(0, 0);
+    if (gesture) {
+      // Camera NEVER turns while LMB or RMB is held; mouse movement drives the center drag marker
+      gesture.x += e.movementX;
+      gesture.y += e.movementY;
+      const r = Math.hypot(gesture.x, gesture.y);
+      if (r > DRAG_MAX_R) {
+        gesture.x = (gesture.x / r) * DRAG_MAX_R;
+        gesture.y = (gesture.y / r) * DRAG_MAX_R;
+      }
+      gesture.lane = laneFromDrag(gesture.x, gesture.y);
+      if (gesture.kind === 'block' && !gesture.fired && gesture.lane !== null) {
+        player.throwBlock(gesture.lane);
+        gesture.fired = true;
+      }
+    } else if (locked) {
+      // Subtle free shoulder look only when neither LMB nor RMB is held
+      camYawOffset = Math.max(-0.32, Math.min(0.32, camYawOffset - e.movementX * 0.0014));
     }
   });
   addEventListener('keydown', (e) => {
@@ -352,6 +395,7 @@ async function init(): Promise<void> {
   });
   addEventListener('blur', () => {
     keys.clear();
+    gesture = null;
     player.setImbueHold(false);
   });
 
@@ -368,7 +412,14 @@ async function init(): Promise<void> {
   const perf = { frames: 0, sim: 0, render: 0, calls: 0, tris: 0 };
 
   function step(dt: number): void {
-    flickVec.multiplyScalar(Math.exp(-10 * dt));
+    if (gesture && gesture.kind === 'attack') {
+      if (player.dead || player.state === 'hit' || player.state === 'stagger' || player.state === 'clash' || player.state === 'bounce') {
+        gesture = null;
+      } else {
+        gesture.holdMs += dt * 1000;
+      }
+    }
+    if (!gesture) camYawOffset *= Math.exp(-3.5 * dt);
     camera.getWorldDirection(fwd).setY(0).normalize();
     right.set(-fwd.z, 0, fwd.x);
     if (autoAi) autoAi.update(dt);
@@ -465,9 +516,39 @@ async function init(): Promise<void> {
       } else if (hasFoeBlk) {
         node.classList.add('foe-blk');
         tag.textContent = 'BLOCK';
-      } else if (aimDir === d) {
+      } else if (gesture && gesture.lane === d) {
         node.classList.add('aim');
         tag.textContent = '';
+      }
+    }
+
+    // Center drag-charge reticle
+    const pad = $('drag-pad');
+    const padOn = gesture !== null && !(gesture.kind === 'block' && gesture.fired);
+    pad.classList.toggle('on', padOn);
+    if (padOn && gesture) {
+      const isBlk = gesture.kind === 'block';
+      const totalMax = tuning.holdMs + tuning.maxChargeMs;
+      const frac = isBlk ? 1 : Math.min(1, gesture.holdMs / totalMax);
+      const isHeavy = !isBlk && gesture.holdMs >= tuning.holdMs;
+      pad.classList.toggle('block-mode', isBlk);
+      pad.classList.toggle('heavy-ready', isHeavy);
+      const ring = $('drag-ring');
+      ring.setAttribute('stroke-dashoffset', String((289 * (1 - frac)).toFixed(1)));
+      const dot = $('drag-dot');
+      dot.style.left = `${(55 + gesture.x * 0.85).toFixed(1)}px`;
+      dot.style.top = `${(55 + gesture.y * 0.85).toFixed(1)}px`;
+      pad.querySelectorAll<HTMLElement>('.dp-dir').forEach((el) => {
+        el.classList.toggle('sel', el.dataset.d === gesture!.lane);
+      });
+      const lbl = $('drag-label');
+      if (isBlk) {
+        lbl.textContent = 'DRAG LANE TO BLOCK · CENTER CANCELS';
+      } else if (gesture.lane === null) {
+        lbl.textContent = isHeavy ? 'HEAVY CHARGED · DRAG LANE (RELEASE CANCELS)' : 'CHARGING · DRAG LANE (RELEASE CANCELS)';
+      } else {
+        const tier = gesture.holdMs >= totalMax ? 'MAX HEAVY' : isHeavy ? 'HEAVY' : 'LIGHT';
+        lbl.textContent = `RELEASE: ${tier} ${gesture.lane.toUpperCase()}`;
       }
     }
 
@@ -542,9 +623,15 @@ async function init(): Promise<void> {
     else tmp.set(0, 0, 1);
 
     const T = tuning;
-    tmp2.set(-tmp.z, 0, tmp.x);
-    const duelPos = new THREE.Vector3().copy(player.pos).addScaledVector(tmp, -T.camDist).addScaledVector(tmp2, T.camSide).setY(T.camHeight);
-    const duelLook = new THREE.Vector3().copy(player.pos).addScaledVector(tmp, Math.min(dist, 3.6) * 0.58).setY(1.32);
+    // Apply subtle free-look shoulder yaw only when not holding LMB/RMB
+    const cosY = Math.cos(camYawOffset);
+    const sinY = Math.sin(camYawOffset);
+    const rx = tmp.x * cosY - tmp.z * sinY;
+    const rz = tmp.x * sinY + tmp.z * cosY;
+    const camDir = tmp.set(rx, 0, rz);
+    tmp2.set(-camDir.z, 0, camDir.x);
+    const duelPos = new THREE.Vector3().copy(player.pos).addScaledVector(camDir, -T.camDist).addScaledVector(tmp2, T.camSide).setY(T.camHeight);
+    const duelLook = new THREE.Vector3().copy(player.pos).addScaledVector(tmp.subVectors(foe.pos, player.pos).setY(0).normalize(), Math.min(dist, 3.6) * 0.58).setY(1.32);
     const k = 1 - Math.exp(-9 * rdt);
     camPos.lerp(duelPos, k);
     camLook.lerp(duelLook, k);
@@ -557,7 +644,7 @@ async function init(): Promise<void> {
     camera.lookAt(camLook);
 
     // ---------- 3D lanes & HUD ----------
-    lanes.update(player, foe, aimDir, camera, elapsed);
+    lanes.update(player, foe, gesture?.lane ?? null, camera, elapsed, gesture?.kind ?? null);
     updateLaneHud();
 
     hurt = Math.max(0, hurt - rdt);
@@ -595,10 +682,11 @@ async function init(): Promise<void> {
   (window as unknown as Record<string, unknown>).__duel = {
     player, foe, ai, lanes, tradVfx, step,
     setTradition, setTuning, setLevel, setPassive, resetRound,
-    setAimDir: (d: Dir) => { aimDir = d; },
+    setGesture: (g: DragGesture | null) => { gesture = g; },
+    getGesture: () => gesture,
     hideStart: () => start.classList.add('hidden'),
     renderNow: () => {
-      lanes.update(player, foe, aimDir, camera, elapsed);
+      lanes.update(player, foe, gesture?.lane ?? null, camera, elapsed, gesture?.kind ?? null);
       updateLaneHud();
       renderStatuses($('status-me'), player);
       renderStatuses($('status-foe'), foe);

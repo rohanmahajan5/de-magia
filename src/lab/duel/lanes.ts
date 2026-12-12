@@ -127,7 +127,14 @@ export class LaneVisualizer {
     return this.sampleLane(dir, u, player.pos, foe.pos, out);
   }
 
-  update(player: Fighter, foe: Fighter, aimDir: Dir, camera: THREE.Camera, elapsed: number): void {
+  update(
+    player: Fighter,
+    foe: Fighter,
+    previewLane: Dir | null,
+    camera: THREE.Camera,
+    elapsed: number,
+    previewKind: 'attack' | 'block' | null = null,
+  ): void {
     const visible = !player.dead && !foe.dead;
     this.group.visible = visible;
     if (!visible) return;
@@ -156,12 +163,12 @@ export class LaneVisualizer {
       const hasMeAtk = meAtkLane === d;
       const hasMeBlk = meBlkLane === d;
       const hasFoeBlk = foeBlkLane === d;
-      const isAimed = aimDir === d;
+      const isAimed = previewLane === d;
 
       // Determine ribbon width, color, and opacity
-      let width = 0.028;
-      let opacity = isAimed ? 0.28 : 0.1;
-      let color = isAimed ? 0xa8e6ff : 0xffffff;
+      let width = isAimed ? 0.044 : 0.026;
+      let opacity = isAimed ? 0.42 : 0.1;
+      let color = isAimed ? (previewKind === 'block' ? 0x66e8ff : 0xffd76a) : 0xffffff;
 
       if (hasFoeAtk && hasMeAtk) {
         // Contested clash lane!

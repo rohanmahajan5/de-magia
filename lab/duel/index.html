@@ -32,6 +32,18 @@
       <div class="lane-node" id="ln-left"><span class="arrow">◀</span><span class="tag"></span></div>
       <div class="lane-node" id="ln-top"><span class="arrow">▲</span><span class="tag"></span></div>
       <div class="lane-node" id="ln-right"><span class="arrow">▶</span><span class="tag"></span></div>
+      <div id="drag-pad">
+        <svg viewBox="0 0 110 110" width="110" height="110" aria-hidden="true">
+          <circle class="dp-bg" cx="55" cy="55" r="46" />
+          <circle class="dp-dead" cx="55" cy="55" r="15" />
+          <circle class="dp-ring" id="drag-ring" cx="55" cy="55" r="46" stroke-dasharray="289" stroke-dashoffset="289" />
+        </svg>
+        <span class="dp-dir dp-left" data-d="left">◀</span>
+        <span class="dp-dir dp-top" data-d="top">▲</span>
+        <span class="dp-dir dp-right" data-d="right">▶</span>
+        <div id="drag-dot"></div>
+        <div id="drag-label"></div>
+      </div>
       <div id="ln-gb">GUARD BREAK</div>
     </div>
 
@@ -49,8 +61,8 @@
 
     <div id="help">
       <b>3 Transient Lanes</b> (Left · Top · Right) in the space between fighters — no standing guard<br />
-      <b>Mouse flick + Left click</b> attack in lane (tap light · hold heavy · same-lane swings <b>clash</b>)<br />
-      <b>Mouse flick + Right click</b> timed block in lane · tight timing = <b>Parry</b><br />
+      <b>Hold Left click + slight drag</b> picks lane &amp; charges (center or in-lane) · <b>release</b> throws · <b>release in center</b> cancels<br />
+      <b>Hold Right click + slight drag</b> throws timed block in lane · tight timing = <b>Parry</b> · release in center cancels<br />
       <b>Right click / F</b> during heavy wind-up = <b>Feint</b> &nbsp;·&nbsp; <b>E / Middle click</b> = <b>Guard Break</b><br />
       <b>Hold Q</b> imbue next attack with tradition magic (35 Mana) &nbsp;·&nbsp; <b>WASD</b> move · <b>Space</b> dodge
     </div>

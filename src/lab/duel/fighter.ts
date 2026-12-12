@@ -404,6 +404,31 @@ export class Fighter {
     return true;
   }
 
+  /**
+   * Throw an attack into lane `dir` with power determined by `holdMs` (used by hold-drag-release input).
+   * - `holdMs < T.holdMs` -> Light attack
+   * - `holdMs >= T.holdMs` -> Heavy attack with `chargeT` scaled from `(holdMs - T.holdMs)` up to `T.maxChargeMs`
+   */
+  throwChargedAttack(dir: Dir, holdMs: number): boolean {
+    if (this.dead) return false;
+    if (this.state === 'attack' && this.attack && this.attack.phase !== 'windup') {
+      this.bufferedDir = dir;
+      this.bufferedHeld = false;
+      return true;
+    }
+    if (this.state !== 'idle') return false;
+    const heavy = holdMs >= this.T.holdMs && !this.exhausted;
+    const chargeT = heavy ? Math.min(this.T.maxChargeMs, Math.max(0, holdMs - this.T.holdMs)) : 0;
+    this.beginAttack(dir, false);
+    const a = this.attack!;
+    a.decided = true;
+    a.heavy = heavy;
+    a.held = false;
+    a.chargeT = chargeT;
+    this.spend(heavy ? 16 : 8);
+    return true;
+  }
+
   /** Commit an attack into a single lane `dir`. Optional `atWallMs` is DOM e.timeStamp for slow-frame tap protection. */
   pressAttack(dir: Dir, atWallMs?: number): void {
     if (this.dead) return;

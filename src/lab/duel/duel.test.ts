@@ -305,5 +305,37 @@ test('DuelAI: mixes attack directions across bouts and adapts away from player-b
   assert.equal(mirror('left'), 'right');
 });
 
+// 9. Hold-drag-release charged attack power scaling
+test('Hold-drag-release: short hold throws light, long hold throws charged heavy with scaled damage', () => {
+  // Short hold (< holdMs) -> light
+  {
+    const { a, b, events } = makePair();
+    assert.equal(a.throwChargedAttack('left', 90), true);
+    assert.equal(a.attack?.heavy, false, 'short hold must throw a light');
+    assert.equal(a.activeAttackLane(), 'left');
+    stepMs(600, a, b);
+    const hit = events.find((e) => e.type === 'hit' && e.who === a);
+    assert.ok(hit && hit.type === 'hit' && hit.damage === a.T.lightDamage, 'light must deal lightDamage');
+  }
+  // Max hold (holdMs + maxChargeMs) -> fully charged heavy deals > uncharged heavy
+  {
+    const { a: a1, b: b1, events: ev1 } = makePair();
+    a1.throwChargedAttack('top', a1.T.holdMs + 20);
+    assert.equal(a1.attack?.heavy, true, 'hold >= holdMs must throw a heavy');
+    stepMs(950, a1, b1);
+    const h1 = ev1.find((e) => e.type === 'hit' && e.who === a1);
+
+    const { a: a2, b: b2, events: ev2 } = makePair();
+    a2.throwChargedAttack('top', a2.T.holdMs + a2.T.maxChargeMs);
+    stepMs(950, a2, b2);
+    const h2 = ev2.find((e) => e.type === 'hit' && e.who === a2);
+
+    assert.ok(h1 && h1.type === 'hit' && h2 && h2.type === 'hit', 'both heavies must land');
+    if (h1 && h1.type === 'hit' && h2 && h2.type === 'hit') {
+      assert.ok(h2.damage > h1.damage, `full charge (${h2.damage}) must exceed base heavy (${h1.damage})`);
+    }
+  }
+});
+
 for (const r of results) console.log(r);
 console.log(`\nALL ${results.length} TESTS PASSED`);
