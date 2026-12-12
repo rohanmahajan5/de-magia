@@ -12,6 +12,7 @@ import { U as skyU } from '../sky/shared';
 import { renameUal2Clip } from '../animsets/retarget';
 import { Retargeter } from '../styles/retarget';
 import { FxRunner, type FxHandle } from './fx';
+import { WorldPhysics, flatDir } from './physics';
 import { WorldPost, type PostQuality } from './post';
 import type { PostPipeline } from '../vfx/core/post';
 import { WeaponsRig, type CharId, type Weapon, type WeaponPoseInput } from './weapons';
@@ -1022,17 +1023,28 @@ async function init(): Promise<void> {
   const dummy = duel.root;
   let dummyDown = 0;
 
+  const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.root }, { x: originX, z: originZ });
+
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
   function impactAt(pos: THREE.Vector3, color: number, scale = 1): void {
     const at = pos.clone();
     fx.play('impact', { life: 0.9, pool: 4, params: { color: hex(color), scale }, place: (h) => h.position.set(at.x, at.y - 1.5, at.z) });
   }
 
-  function hitDummy(dmg: number, heavy = false): void {
+  function hitDummy(dmg: number, heavy = false, from: THREE.Vector3 = player.position): void {
     const r = duel.hit(dmg, heavy);
     if (r === 'none' || r === 'dodged') return;
     playHit(heavy || r === 'blocked');
-    impactAt(duel.chest(), r === 'blocked' ? 0xfff2d0 : MOODS[currentMood].spellColor, heavy ? 0.75 : 0.5);
+    const hitPos = duel.chest();
+    impactAt(hitPos, r === 'blocked' ? 0xfff2d0 : MOODS[currentMood].spellColor, heavy ? 0.75 : 0.5);
+    const kbDir = flatDir(from, duel.position);
+    if (duel.hp <= 0) {
+      physics.activateTargetRagdoll(kbDir, hitPos, heavy ? 8.5 : 4.8);
+    } else if (r === 'hit') {
+      physics.knockbackTarget(kbDir, heavy ? 6.5 : 2.2);
+    } else if (r === 'blocked') {
+      physics.knockbackTarget(kbDir, heavy ? 2.4 : 0.9);
+    }
     if (duel.down && locked) locked = false;
   }
 
@@ -1109,6 +1121,8 @@ async function init(): Promise<void> {
         if (t > 1.5 && t < best && y >= dummy.position.y && y <= dummy.position.y + 1.9) best = t;
       }
     }
+    const propHitT = physics.raycastProp(o, d, best);
+    if (propHitT !== null && propHitT < best) best = propHitT;
     let prev = 1.5;
     for (let t = 1.5; t < best; t += 0.4 + t * 0.03) {
       if (o.y + d.y * t < heightAt(o.x + d.x * t, o.z + d.z * t)) {
@@ -1131,9 +1145,13 @@ async function init(): Promise<void> {
   const groundAt = (p: THREE.Vector3) => new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z);
 
   function meleeHit(dmg: number, reach: number, heavy = false): void {
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const strikePt = player.position.clone().addScaledVector(fwd, reach * 0.65);
+    strikePt.y += 1.05;
+    physics.impulseAt(strikePt, heavy ? 2.4 : 1.5, heavy ? 6.5 : 2.2, { dir: fwd });
     const dx = dummy.position.x - player.position.x;
     const dz = dummy.position.z - player.position.z;
-    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy);
+    if (Math.hypot(dx, dz) < reach && Math.abs(angleDelta(yaw, Math.atan2(dx, dz))) < 0.95) hitDummy(dmg, heavy, player.position);
   }
 
   function slashFx(scale = 1): void {
@@ -1145,6 +1163,7 @@ async function init(): Promise<void> {
     const at = player.position.clone().add(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(1.2));
     at.y = heightAt(at.x, at.z);
     fx.play('shockwave', { life: 2.2, params: { scale: 0.7 + 0.4 * power }, place: (h) => h.position.copy(at) });
+    physics.impulseAt(at, 4.2 + power * 1.4, 7.5 + power * 4.5, { up: 0.55 });
     pendingHits.push({ t: 0.12, pos: at, radius: 3 + power, dmg: 18 + 14 * power });
     playHit(true);
   }
@@ -1454,6 +1473,7 @@ async function init(): Promise<void> {
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.documentElement.requestFullscreen().then(() => tryPointerLock());
     }
+    if (e.code === 'KeyR') physics.reset();
   });
   addEventListener('keyup', (e) => {
     keys.delete(e.code);
@@ -1757,6 +1777,7 @@ async function init(): Promise<void> {
       vel.add(dv);
     }
     player.position.addScaledVector(vel, dt);
+    physics.resolvePlayerCollision(player.position, 0.42);
 
     // Keep bodies from overlapping
     const sepX = player.position.x - dummy.position.x;
@@ -1855,7 +1876,10 @@ async function init(): Promise<void> {
         slashFx(1.2);
         playWhoosh(0.7);
         meleeHit(h.dmg, -h.radius, true);
-      } else if (Math.hypot(dummy.position.x - h.pos.x, dummy.position.z - h.pos.z) < h.radius) hitDummy(h.dmg, h.dmg >= 26);
+      } else {
+        physics.impulseAt(h.pos, h.radius * 1.15, Math.max(4, h.dmg * 0.22), { up: 0.5 });
+        if (Math.hypot(dummy.position.x - h.pos.x, dummy.position.z - h.pos.z) < h.radius) hitDummy(h.dmg, h.dmg >= 26, h.pos);
+      }
     }
 
     // Beam: tracks the reticle and ticks damage along its length
@@ -1866,9 +1890,12 @@ async function init(): Promise<void> {
       beamTick -= dt;
       if (beamT > 0.4 && beamT < 2.0 && beamTick <= 0) {
         beamTick = 0.25;
+        const beamEnd = beamOrigin.clone().addScaledVector(beamDir, 11.5);
+        const propHit = physics.hitSegment(beamOrigin, beamEnd, 4.5 * beamPower, 1.5);
+        if (propHit) impactAt(propHit, MOODS[currentMood].spellColor, 0.7);
         const rel = dummyChest().sub(beamOrigin);
         const along = rel.dot(beamDir);
-        if (along > 0 && along < 11.5 && rel.addScaledVector(beamDir, -along).length() < 0.9) hitDummy(7 * beamPower, false);
+        if (along > 0 && along < 11.5 && rel.addScaledVector(beamDir, -along).length() < 0.9) hitDummy(7 * beamPower, false, beamOrigin);
       }
       if (beamT > 2.5) beamT = -1;
     }
@@ -1876,6 +1903,7 @@ async function init(): Promise<void> {
     // Update bolts & VFX rings
     for (let i = bolts.length - 1; i >= 0; i--) {
       const b = bolts[i];
+      const prev = b.mesh.position.clone();
       b.mesh.position.addScaledVector(b.vel, dt);
       b.tail.push(b.mesh.position);
       b.life -= dt;
@@ -1885,10 +1913,17 @@ async function init(): Promise<void> {
         p.y >= dummy.position.y &&
         p.y <= dummy.position.y + 1.9 &&
         Math.hypot(p.x - dummy.position.x, p.z - dummy.position.z) < 0.6;
-      const hitGround = p.y <= heightAt(p.x, p.z) + 0.14;
-      if (hitDummyNow) hitDummy(b.dmg, b.dmg >= 26);
-      else if (hitGround) impactAt(p, b.color, 0.5);
-      if (hitDummyNow || hitGround || b.life <= 0) {
+      const hitProp = !hitDummyNow ? physics.hitSegment(prev, p, Math.max(3.5, b.dmg * 0.25), 1.65) : null;
+      const hitGround = !hitDummyNow && !hitProp && p.y <= heightAt(p.x, p.z) + 0.14;
+      if (hitDummyNow) hitDummy(b.dmg, b.dmg >= 26, prev);
+      else if (hitProp) {
+        playHit(b.dmg >= 26);
+        impactAt(hitProp, b.color, 0.7);
+      } else if (hitGround) {
+        impactAt(p, b.color, 0.5);
+        physics.impulseAt(p, 2.2, Math.max(3.0, b.dmg * 0.2), { dir: b.vel.clone().normalize() });
+      }
+      if (hitDummyNow || hitProp || hitGround || b.life <= 0) {
         disposeTree(b.mesh);
         disposeTree(b.tail.mesh);
         bolts.splice(i, 1);
@@ -1914,6 +1949,9 @@ async function init(): Promise<void> {
     }
 
     duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
+    if (physics.isTargetRagdoll() && duel.hp > 0) {
+      physics.resetTargetRagdoll(duel.root.position.clone(), duel.root.rotation.y);
+    }
     dummyDown = duel.down ? 1 : 0;
 
     // Camera
@@ -1970,10 +2008,12 @@ async function init(): Promise<void> {
     const camWord = aiming ? 'Aiming' : stance ? 'Guard stance' : locked ? 'Locked on' : 'Free';
     const weaponLabel = loadoutLabel();
     const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
-    statusEl.textContent = `${MOODS[currentMood].label} · ${camWord} · ${weaponLabel} · ${speed.toFixed(1)} m/s${plNote}`;
+    const ps = physics.stats();
+    statusEl.textContent = `${MOODS[currentMood].label} · ${camWord} · ${weaponLabel} · ${speed.toFixed(1)} m/s · phys ${ps.stepMs.toFixed(2)}ms (${ps.debris}/${ps.debrisMax})${plNote}`;
 
-    // Update animations
+    // Update animations & Rapier physics
     anim.mixer.update(dt);
+    physics.step(dt);
 
     // Counter-twist spine for orientation-warped strafing
     const spineYaw = torsoTwist - warpYaw;
