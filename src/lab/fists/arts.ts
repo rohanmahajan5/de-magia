@@ -65,6 +65,16 @@ function mandalaTexture(): THREE.Texture {
 const additive = (map: THREE.Texture, color = 0xffffff) =>
   new THREE.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
 
+/** frees per-effect geometry and materials; shared textures are kept */
+function disposeTree(o: THREE.Object3D): void {
+  o.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (!m.geometry) return;
+    m.geometry.dispose();
+    (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
+  });
+}
+
 export class Arts {
   readonly group = new THREE.Group();
   private bindings = new Map<Fighter, THREE.Group>();
@@ -169,6 +179,7 @@ export class Arts {
     for (const [b, v] of this.bolts) {
       if (live.has(b)) continue;
       this.group.remove(v);
+      disposeTree(v);
       this.bolts.delete(b);
     }
     for (const it of this.bursts) {
@@ -178,7 +189,10 @@ export class Arts {
       ((it.obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 1 - k * k;
       if (it.obj.position.y > 1) it.obj.lookAt(camera.position);
     }
-    for (const it of this.bursts.filter((b) => b.t >= b.dur)) this.group.remove(it.obj);
+    for (const it of this.bursts.filter((b) => b.t >= b.dur)) {
+      this.group.remove(it.obj);
+      disposeTree(it.obj);
+    }
     this.bursts = this.bursts.filter((b) => b.t < b.dur);
   }
 }
