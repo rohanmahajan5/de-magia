@@ -77,12 +77,12 @@ const TUTORIAL: { on: string; text: string }[] = [
   { on: 'melee-charged', text: 'Hold <kbd>Left click</kbd>, then release, for a heavy attack. Longer hold hits harder.' },
   { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy.' },
   { on: 'melee-stance', text: 'While guarding, <kbd>Left click</kbd> for a different attack.' },
-  { on: 'weapon-staff', text: 'Press <kbd>3</kbd> for the Staff. It casts your current ability.' },
-  { on: 'cast-quick', text: 'Tap <kbd>Left click</kbd> for a quick throw at the dot. It is less accurate while you run.' },
-  { on: 'cast-aimed', text: 'Hold <kbd>Right click</kbd> to aim over the shoulder, then <kbd>Left click</kbd> for an accurate cast.' },
-  { on: 'ability', text: 'Press <kbd>E</kbd> to switch to the next ability in this tree.' },
+  { on: 'weapon-staff', text: 'Press <kbd>3</kbd> for the Staff. It casts your current spell at the dot.' },
+  { on: 'cast-quick', text: 'Tap <kbd>Left click</kbd> to cast at the dot. Exact when you stand or walk, less accurate the faster you run.' },
+  { on: 'cast-charged', text: 'Hold <kbd>Left click</kbd>, then release, for a stronger charged cast.' },
+  { on: 'ability', text: 'With the Staff out, <kbd>Right click</kbd> switches to the next spell.' },
   { on: 'tree', text: 'Press <kbd>Tab</kbd> to switch tree: Kabbalah, Vedic, Daoist. Each has its own abilities.' },
-  { on: 'inventory', text: 'Press <kbd>I</kbd> for the inventory. Click abilities there to choose which ones <kbd>E</kbd> cycles through.' },
+  { on: 'inventory', text: 'Press <kbd>I</kbd> for the inventory. Click abilities there to choose which spells <kbd>Right click</kbd> cycles through.' },
   { on: 'lock', text: 'Click the <kbd>Middle mouse</kbd> button to lock on to the enemy. Click again to release.' },
 ];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
@@ -1295,8 +1295,9 @@ async function init(): Promise<void> {
       if (!aiming) {
         // Hip casts are rough: the quick throw scatters most, a charged one a little.
         // Rougher on the move: about 2x at a jog, 3x at a sprint.
-        const moveK = 1 + moveSpeed / SPEED.jog;
-        const spread = (quick ? 0.06 : 0.02) * moveK * target.distanceTo(player.position);
+        // Exact when still or walking; scatter grows through jog (about 1x) to sprint (about 2x).
+        const moveK = THREE.MathUtils.clamp((moveSpeed - SPEED.walk) / (SPEED.jog - SPEED.walk), 0, 2.2);
+        const spread = (quick ? 0.05 : 0.025) * moveK * target.distanceTo(player.position);
         target.x += (Math.random() - 0.5) * 2 * spread;
         target.y += (Math.random() - 0.5) * spread;
         target.z += (Math.random() - 0.5) * 2 * spread;
@@ -1457,11 +1458,6 @@ async function init(): Promise<void> {
       setTree((treeIdx + 1) % TREES.length);
       tut('tree');
     }
-    if (e.code === 'KeyE') {
-      const list = TREES[treeIdx].abilities.filter((a) => cycles[treeIdx].has(a));
-      setSpell(list[(list.indexOf(spell) + 1) % list.length]);
-      tut('ability');
-    }
     if (e.code === 'KeyT') {
       tutStep = tutStep >= TUTORIAL.length ? 0 : TUTORIAL.length;
       renderTut();
@@ -1541,7 +1537,14 @@ async function init(): Promise<void> {
       locked = !locked && dummyDown <= 0;
       tut('lock');
     }
-    if (e.button === 2) rmbHeld = true;
+    if (e.button === 2) {
+      rmbHeld = true;
+      if (weapon === 'staff') {
+        const list = TREES[treeIdx].abilities.filter((a) => cycles[treeIdx].has(a));
+        if (list.length) setSpell(list[(list.indexOf(spell) + 1) % list.length]);
+        tut('ability');
+      }
+    }
     else if (e.button === 0) lmbDownAt = performance.now();
   });
   addEventListener('mouseup', (e) => {
@@ -1603,7 +1606,7 @@ async function init(): Promise<void> {
     loadoutEl.innerHTML =
       `<div class="lo-group"><span class="lo-title">Weapon</span>${slots}</div>` +
       `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>Tab</kbd> Tree</span><div class="slot on tree">${tree.label}</div></div>` +
-      `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>E</kbd> Ability${weapon === 'staff' ? '' : ' (staff)'}</span>${abil}</div>`;
+      `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>RMB</kbd> Spell${weapon === 'staff' ? '' : ' (staff)'}</span>${abil}</div>`;
   }
   function refreshInventory(): void {
     renderLoadout();
@@ -1735,7 +1738,7 @@ async function init(): Promise<void> {
     vegShared.uTime.value = elapsed;
     skyU.uCloudOffset.value.set(elapsed * 0.004, elapsed * 0.0015);
 
-    aiming = rmbHeld && weapon === 'staff';
+    aiming = false; // casting has no aim mode: the reticle is the aim, right click cycles spells
     stance = rmbHeld && weapon !== 'staff';
     const framed = aiming || stance;
     const heldMs = lmbDownAt >= 0 ? performance.now() - lmbDownAt : 0;
