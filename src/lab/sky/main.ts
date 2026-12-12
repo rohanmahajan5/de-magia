@@ -291,6 +291,8 @@ gui.controllersRecursive().forEach((c) => c.updateDisplay());
 const clock = new THREE.Clock();
 let simTime = Number(query.get('t0') ?? 0);
 let frames = 0;
+let assetsPending = true; // cloud textures / GLB / HDRI still loading: keep drawing even when frozen
+THREE.DefaultLoadingManager.onLoad = () => { assetsPending = false; };
 const freezeAt = Number(query.get('freeze') ?? 0); // stop after N frames (screenshots on slow software GL)
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -302,7 +304,7 @@ function frame() {
   composite.uniforms.tScene.value = rt.texture; composite.uniforms.tDepth.value = rt.depthTexture;
   renderer.setRenderTarget(null); renderer.render(composite.scene, composite.camera);
   if (!P.skyType.startsWith('hdri') || scene.background) frames++;
-  if (!freezeAt || frames < freezeAt) requestAnimationFrame(frame);
+  if (!freezeAt || frames < freezeAt || assetsPending) requestAnimationFrame(frame);
 }
 frame();
 
