@@ -1102,6 +1102,7 @@ async function init(): Promise<void> {
   let aimBlend = 0;
   let landDip = 0;
   let warpYaw = 0;
+  let warpBack = false;
   let pointerLockBlocked = false;
   let lastMouseX: number | null = null;
   let lastMouseY: number | null = null;
@@ -1842,14 +1843,21 @@ async function init(): Promise<void> {
     if (wantWarp) {
       const travelYaw = Math.atan2(vel.x, vel.z);
       const moveAngle = angleDelta(yaw, travelYaw);
-      if (Math.abs(moveAngle) > Math.PI * 0.6) {
+      // Hysteresis: a sideways strafe sits right at the forward/backward boundary, and flipping
+      // there swings the hips ~170 degrees every time the angle wobbles.
+      const abs = Math.abs(moveAngle);
+      if (abs > Math.PI * 0.62) warpBack = true;
+      else if (abs < Math.PI * 0.42) warpBack = false;
+      if (warpBack) {
         locoDir = -1;
-        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.45, 1.45);
+        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.2, 1.2);
       } else {
-        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.45, 1.45);
+        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.2, 1.2);
       }
-    }
-    warpYaw = THREE.MathUtils.damp(warpYaw, targetWarp, 12, dt);
+    } else warpBack = false;
+    // Rate-limited so the hips never whip round in a frame or two.
+    const warpStep = THREE.MathUtils.damp(warpYaw, targetWarp, 10, dt) - warpYaw;
+    warpYaw += THREE.MathUtils.clamp(warpStep, -4.5 * dt, 4.5 * dt);
     player.rotation.y = yaw + warpYaw;
     torsoTwist = THREE.MathUtils.damp(torsoTwist, attackUpper ? torsoTwistTarget : 0, 16, dt);
     // Guard is held on the upper body while the legs keep moving.
