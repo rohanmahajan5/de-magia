@@ -90,6 +90,13 @@ body.hurt #vignette {
   opacity: 0; transition: opacity .12s, transform .12s;
 }
 #sigil-overlay.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+#drag-reticle {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.92);
+  pointer-events: none; opacity: 0; transition: opacity .08s, transform .08s; z-index: 5;
+}
+#drag-reticle.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#drag-canvas { display: block; }
 .sigil-head { display: flex; align-items: baseline; gap: 10px; }
 #sigil-native { font-size: 22px; color: var(--trad-primary); font-weight: 700; }
 #sigil-name { font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--trad-accent); }

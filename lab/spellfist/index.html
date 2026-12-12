@@ -47,13 +47,17 @@
       <div class="sigil-foot">Trace the 3 glyphs in order · <kbd>Space</kbd> dodge-cancel · <kbd>Esc</kbd> cancel</div>
     </div>
 
+    <div id="drag-reticle">
+      <canvas id="drag-canvas" width="220" height="220"></canvas>
+    </div>
+
     <div id="callout"></div>
     <div id="banner"></div>
 
     <div id="bottom-hud">
-      <div id="lane-aim" title="Next-click lane direction (mouse flick)">
+      <div id="lane-aim" title="Active drag lane (hold LMB/RMB + slight drag)">
         <span data-lane="left">← L</span>
-        <span data-lane="top" class="on">↑ TOP</span>
+        <span data-lane="top">↑ TOP</span>
         <span data-lane="right">R →</span>
       </div>
       <div id="incant-bar"></div>
@@ -73,8 +77,8 @@
     </div>
 
     <div id="help">
-      <b>Flick mouse</b> (← / ↑ / →) to aim a lane between fighters<br />
-      <b>Left click</b> attack lane (tap light · hold heavy) &nbsp;·&nbsp; <b>Right click</b> timed block / parry<br />
+      <b>Hold LMB</b> to charge (centre = cancel) · <b>drag</b> ← / ↑ / → to pick lane · <b>release</b> to strike<br />
+      <b>Hold RMB + slight drag</b> ← / ↑ / → to throw timed block / parry (centre = cancel)<br />
       <b>Same-lane attacks clash</b> &nbsp;·&nbsp; <b>Q / E / R</b> weave incantation (slow-mo trace)<br />
       <b>Hit a chanting foe</b> to interrupt &nbsp;·&nbsp; WASD move · Space dodge · Esc free mouse
     </div>

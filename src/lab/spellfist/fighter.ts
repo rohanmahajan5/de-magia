@@ -240,7 +240,7 @@ export class Fighter {
   burn: { remaining: number; dps: number; tickAcc: number } | null = null;
   stickyTalisman: { remaining: number; damage: number; from: Fighter } | null = null;
 
-  private buffered: { lane: Lane; held: boolean } | null = null;
+  private buffered: { lane: Lane; holdMs: number } | null = null;
   private pressAt = 0;
   private chainCount = 0;
   private lastAttackEnd = -10;
@@ -425,32 +425,30 @@ export class Fighter {
 
   // ---- Transient-lane inputs (identical rules for player and AI) ----
 
-  pressAttack(lane: Lane, at = performance.now()): void {
-    if (this.dead) return;
-    this.pressAt = at;
+  /**
+   * Hold-drag-release attack: player held LMB for `holdMs` (charging in centre and/or
+   * after dragging into `lane`) and released with `lane` selected.
+   */
+  throwChargedAttack(lane: Lane, holdMs: number): boolean {
+    if (this.dead) return false;
     if (this.state === 'attack' && this.attack && this.attack.phase !== 'windup') {
-      this.buffered = { lane, held: true };
-      return;
+      this.buffered = { lane, holdMs };
+      return true;
     }
-    if (this.state !== 'idle') return;
-    this.beginAttack(lane, true);
+    if (this.state !== 'idle') return false;
+    this.beginChargedAttack(lane, holdMs);
+    return true;
   }
 
-  releaseAttack(at = performance.now()): void {
-    if (this.buffered) this.buffered.held = false;
-    const quick = at - this.pressAt < this.T.holdMs;
-    const a = this.attack;
-    if (this.state !== 'attack' || !a || !a.held) return;
-    a.held = false;
-    if (!a.decided) {
-      a.decided = true;
-      a.heavy = false;
-      this.spend(8);
-      return;
-    }
-    if (a.heavy && quick && a.phase === 'windup' && !a.byAi) {
-      a.heavy = false;
-      this.stamina = Math.min(100, this.stamina + 8);
+  private beginChargedAttack(lane: Lane, holdMs: number): void {
+    const heavy = holdMs >= this.T.holdMs && !this.exhausted;
+    const chargeT = heavy ? Math.min(this.T.maxChargeMs, Math.max(0, holdMs - this.T.holdMs)) : 0;
+    this.beginAttack(lane, false);
+    const a = this.attack!;
+    if (heavy) {
+      a.heavy = true;
+      a.chargeT = chargeT;
+      this.spend(7); // beginAttack already spent 8; total heavy cost = 15
     }
   }
 
@@ -907,7 +905,7 @@ export class Fighter {
         if (this.buffered) {
           const next = this.buffered;
           this.buffered = null;
-          this.beginAttack(next.lane, next.held);
+          this.beginChargedAttack(next.lane, next.holdMs);
         }
         break;
       }

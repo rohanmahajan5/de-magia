@@ -84,9 +84,130 @@ let shake = 0;
 let hurt = 0;
 let locked = false;
 let started = auto;
-let aimLane: Lane = 'top';
-const flickAcc = new THREE.Vector2();
+interface DragGesture {
+  kind: 'attack' | 'block';
+  dx: number;
+  dy: number;
+  lane: Lane | null;
+  holdMs: number;
+}
+const DRAG_ENTER_PX = 22;
+const DRAG_EXIT_PX = 16;
+const DRAG_MAX_PX = 66;
+let drag: DragGesture | null = null;
 let trace: TraceState | null = null;
+
+function classifyDragLane(dx: number, dy: number, prev: Lane | null): Lane | null {
+  const r = Math.hypot(dx, dy);
+  const deadzone = prev === null ? DRAG_ENTER_PX : DRAG_EXIT_PX;
+  if (r < deadzone) return null;
+  const ax = Math.abs(dx);
+  if (-dy > ax * 0.78) return 'top';
+  if (ax >= deadzone * 0.5 && dy < ax * 1.1) return dx < 0 ? 'left' : 'right';
+  return null;
+}
+
+function drawDragReticle(g: DragGesture, T: Tuning, trad: TraditionId): void {
+  const canvas = $('drag-canvas') as HTMLCanvasElement;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  const cx = W / 2;
+  const cy = H / 2;
+  ctx.clearRect(0, 0, W, H);
+
+  const isAtk = g.kind === 'attack';
+  const spec = TRADITIONS[trad];
+  const baseColor = isAtk ? spec.primary : '#8ae4ff';
+  const totalMax = T.holdMs + T.maxChargeMs;
+  const chargeFrac = isAtk ? Math.min(1, g.holdMs / totalMax) : 0;
+  const isHeavy = isAtk && g.holdMs >= T.holdMs;
+
+  // Outer guide ring
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 72, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Charge progress arc (for attack, fills continuously both in centre and after drag!)
+  if (isAtk && chargeFrac > 0.01) {
+    ctx.strokeStyle = isHeavy ? '#ffd35a' : spec.accent;
+    ctx.lineWidth = isHeavy ? 5 : 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 72, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * chargeFrac);
+    ctx.stroke();
+  }
+
+  // Centre dead-zone ring (release here = cancel)
+  ctx.fillStyle = g.lane === null ? 'rgba(20, 26, 38, 0.72)' : 'rgba(20, 26, 38, 0.36)';
+  ctx.strokeStyle = g.lane === null ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, DRAG_ENTER_PX, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 3 directional lane badges (Left / Top / Right)
+  const badges: Array<{ lane: Lane; label: string; x: number; y: number }> = [
+    { lane: 'left', label: '← L', x: cx - 54, y: cy + 4 },
+    { lane: 'top', label: '↑ TOP', x: cx, y: cy - 52 },
+    { lane: 'right', label: 'R →', x: cx + 54, y: cy + 4 },
+  ];
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const b of badges) {
+    const active = g.lane === b.lane;
+    ctx.fillStyle = active ? (isHeavy ? '#ffd35a' : baseColor) : 'rgba(255,255,255,0.45)';
+    ctx.fillText(b.label, b.x, b.y);
+  }
+
+  // Drag vector + live marker dot
+  const mx = cx + g.dx;
+  const my = cy + g.dy;
+  if (Math.hypot(g.dx, g.dy) > 3) {
+    ctx.strokeStyle = g.lane ? (isHeavy ? '#ffd35a' : baseColor) : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(mx, my);
+    ctx.stroke();
+  }
+  ctx.fillStyle = g.lane ? (isHeavy ? '#ffd35a' : baseColor) : '#ffffff';
+  ctx.shadowColor = g.lane ? baseColor : 'transparent';
+  ctx.shadowBlur = g.lane ? 12 : 0;
+  ctx.beginPath();
+  ctx.arc(mx, my, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Status caption below centre
+  ctx.font = 'bold 10px system-ui, sans-serif';
+  if (g.lane === null) {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    const label = isAtk
+      ? isHeavy
+        ? `CHARGED ${Math.round(chargeFrac * 100)}% · DRAG OR CANCEL`
+        : 'DRAG LANE · RELEASE TO CANCEL'
+      : 'DRAG LANE TO BLOCK · CANCEL';
+    ctx.fillText(label, cx, cy + 44);
+  } else {
+    ctx.fillStyle = isHeavy ? '#ffd35a' : baseColor;
+    const label = isAtk
+      ? isHeavy
+        ? `HEAVY ${g.lane.toUpperCase()} (${Math.round(chargeFrac * 100)}%)`
+        : `LIGHT ${g.lane.toUpperCase()}`
+      : `BLOCK ${g.lane.toUpperCase()}`;
+    ctx.fillText(label, cx, cy + 44);
+  }
+  ctx.restore();
+}
 const score = { me: 0, foe: 0 };
 let roundOver = 0;
 const recentEvents: Array<{ t: number; type: string; detail?: string }> = [];
@@ -412,6 +533,7 @@ async function init(): Promise<void> {
     playerChakram.kill();
     foeChakram.kill();
     trace = null;
+    drag = null;
     ai.reset();
     autoAi?.reset();
     roundOver = 0;
@@ -608,6 +730,7 @@ async function init(): Promise<void> {
         if (roundOver > 0) break;
         const mine = e.who === player;
         trace = null;
+        drag = null;
         player.stickyTalisman = null;
         foe.stickyTalisman = null;
         player.burn = null;
@@ -632,6 +755,7 @@ async function init(): Promise<void> {
   function startPlayerIncant(slot: IncantSlot): boolean {
     if (!started || auto || roundOver > 0) return false;
     if (trace) return false;
+    drag = null;
     const def = player.startIncant(slot, false);
     if (!def) return false;
     trace = createTraceState(def);
@@ -654,11 +778,49 @@ async function init(): Promise<void> {
     return hit;
   }
 
-  // ---------- Input: Transient Three-Lane Mouse + Keyboard ----------
+  // ---------- Input: Hold-Drag-Release Three-Lane Mouse + Keyboard ----------
+  function beginDrag(kind: 'attack' | 'block'): boolean {
+    if (!started || auto || roundOver > 0 || player.dead) return false;
+    if (kind === 'attack' && trace) return false; // left click doesn't interrupt your own active trace
+    drag = { kind, dx: 0, dy: 0, lane: null, holdMs: 0 };
+    return true;
+  }
+
+  function moveDrag(mdx: number, mdy: number): void {
+    if (!drag) return;
+    drag.dx += mdx;
+    drag.dy += mdy;
+    const len = Math.hypot(drag.dx, drag.dy);
+    if (len > DRAG_MAX_PX) {
+      drag.dx = (drag.dx / len) * DRAG_MAX_PX;
+      drag.dy = (drag.dy / len) * DRAG_MAX_PX;
+    }
+    drag.lane = classifyDragLane(drag.dx, drag.dy, drag.lane);
+    // Block uses the same press + slight drag gesture, firing immediately when the drag crosses into a lane
+    // so reactive parries have zero release latency (releasing in the centre without dragging cancels cleanly).
+    if (drag.kind === 'block' && drag.lane !== null) {
+      const lane = drag.lane;
+      drag = null;
+      player.throwBlock(lane);
+      if (player.state !== 'incant') trace = null;
+    }
+  }
+
+  function releaseDrag(kind: 'attack' | 'block'): boolean {
+    if (!drag || drag.kind !== kind) return false;
+    const g = drag;
+    drag = null;
+    if (g.kind === 'attack' && g.lane !== null) {
+      return player.throwChargedAttack(g.lane, g.holdMs);
+    }
+    // Releasing in centre (g.lane === null) cancels cleanly with zero stamina spent
+    return false;
+  }
+
   const canvas = renderer.domElement;
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
-    if (!locked) player.releaseAttack();
+    if (!locked) drag = null;
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
@@ -666,18 +828,13 @@ async function init(): Promise<void> {
     sfx.unlock();
     if (!locked) canvas.requestPointerLock?.();
     if (auto || roundOver > 0) return;
-    if (e.button === 0) {
-      if (trace) return; // left click doesn't interrupt your own active trace
-      player.pressAttack(aimLane, e.timeStamp);
-    }
-    if (e.button === 2) {
-      player.throwBlock(aimLane);
-      if (player.state !== 'incant') trace = null; // RMB cancels incant into an emergency lane block
-    }
+    if (e.button === 0) beginDrag('attack');
+    if (e.button === 2) beginDrag('block');
   });
   addEventListener('mouseup', (e) => {
     if (auto) return;
-    if (e.button === 0) player.releaseAttack(e.timeStamp);
+    if (e.button === 0) releaseDrag('attack');
+    if (e.button === 2) releaseDrag('block');
   });
   addEventListener('mousemove', (e) => {
     if (!started || auto) return;
@@ -685,14 +842,9 @@ async function init(): Promise<void> {
       stepPlayerTrace(e.movementX / 115, e.movementY / 115);
       return;
     }
-    // Transient flick direction: updates aimLane when a clear flick occurs; falls back to last flick
-    flickAcc.x += e.movementX;
-    flickAcc.y += e.movementY;
-    if (flickAcc.length() > 16) {
-      const ax = Math.abs(flickAcc.x);
-      if (-flickAcc.y > ax * 0.85) aimLane = 'top';
-      else if (ax > 8) aimLane = flickAcc.x < 0 ? 'left' : 'right';
-      flickAcc.set(0, 0);
+    // While LMB or RMB is held, mouse movement exclusively drives the drag marker (never turns the camera)
+    if (drag) {
+      moveDrag(e.movementX, e.movementY);
     }
   });
   addEventListener('keydown', (e) => {
@@ -715,7 +867,10 @@ async function init(): Promise<void> {
     }
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
+  addEventListener('blur', () => {
+    keys.clear();
+    drag = null;
+  });
 
   // ---------- Frame & Simulation ----------
   const camPos = new THREE.Vector3(0, 2, -6);
@@ -843,9 +998,14 @@ async function init(): Promise<void> {
     startPlayerIncant,
     stepPlayerTrace,
     getTrace: () => trace,
-    getAimLane: () => aimLane,
-    setAimLane: (l: Lane) => (aimLane = l),
-    stepSim: (dt: number) => step(dt),
+    beginDrag,
+    moveDrag,
+    releaseDrag,
+    getDrag: () => drag,
+    stepSim: (dt: number) => {
+      if (drag && drag.kind === 'attack') drag.holdMs += dt * 1000;
+      step(dt);
+    },
     score,
     events: recentEvents,
     perf,
@@ -860,8 +1020,14 @@ async function init(): Promise<void> {
     last = now;
     elapsed += rawDt;
 
-    // Decay transient mouse flick accumulator
-    flickAcc.multiplyScalar(Math.exp(-10 * rawDt));
+    // Accumulate attack charge continuously while LMB is held (both in centre and after dragging to a lane)
+    if (drag) {
+      if (player.dead || roundOver > 0) {
+        drag = null;
+      } else if (drag.kind === 'attack') {
+        drag.holdMs += rawDt * 1000;
+      }
+    }
 
     // Real-time trace timeout while player is incanting
     if (trace) {
@@ -939,7 +1105,7 @@ async function init(): Promise<void> {
                 inParry: foe.block.t <= tuning.parryWindow,
               }
             : null,
-        aimed: started && !trace && aimLane === l,
+        aimed: started && !trace && drag?.lane === l,
       };
     }
     laneField.update(rawDt, player.pos, foe.pos, laneState, !player.dead && !foe.dead);
@@ -1007,9 +1173,15 @@ async function init(): Promise<void> {
       $('tell-fill').style.width = `${pct.toFixed(1)}%`;
     }
 
-    // Lane aim indicator
+    // Centre hold-drag-release reticle
+    const dragEl = $('drag-reticle');
+    const showDrag = !!drag && !trace;
+    dragEl.classList.toggle('on', showDrag);
+    if (showDrag && drag) drawDragReticle(drag, T, playerTradition);
+
+    // Lane aim indicator (active only while dragging into a lane)
     document.querySelectorAll<HTMLElement>('#lane-aim span').forEach((s) => {
-      s.classList.toggle('on', s.dataset.lane === aimLane);
+      s.classList.toggle('on', !!drag && s.dataset.lane === drag.lane);
     });
 
     // Incantation hotbar cooldowns
