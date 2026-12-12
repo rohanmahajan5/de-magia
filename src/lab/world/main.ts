@@ -26,18 +26,20 @@ const AIR_CONTROL = 0.25;
 const TURN_RATE = 10;
 const GRAVITY = 22;
 const JUMP_SPEED = 7.4;
-const DASH_SPEED = 9.5;
-const DASH_TIME = 0.55;
+const DASH_SPEED = 12.5;
+const DASH_TIME = 0.62;
 const TAP_MS = 180;
 const MELEE_REACH = 2.4;
 
 type Weapon = 'fists' | 'sword' | 'staff';
-type SpellId = 'bolt' | 'beam' | 'lightning' | 'phalanx' | 'sigil' | 'ward';
+type SpellId = 'bolt' | 'burst' | 'beam' | 'lightning' | 'phalanx' | 'sigil' | 'ward';
+type TreeId = 'kabbalah' | 'vedic' | 'daoist';
 const HOLD_MS = 190;
 const CHARGE_MS = 1300;
 const WEAPON_LABEL: Record<Weapon, string> = { fists: 'Fists', sword: 'Sword', staff: 'Staff' };
 const SPELL_LABEL: Record<SpellId, string> = {
   bolt: 'Bolt',
+  burst: 'Burst',
   beam: 'Beam',
   lightning: 'Lightning',
   phalanx: 'Spectral Blades',
@@ -45,22 +47,24 @@ const SPELL_LABEL: Record<SpellId, string> = {
   ward: 'Ward',
 };
 const SPELL_NOTE: Record<SpellId, string> = {
-  bolt: 'Fast projectile',
+  bolt: 'Basic projectile',
+  burst: 'Close-range shockwave around you',
   beam: 'Sustained ray that tracks your aim',
   lightning: 'Strike at the reticle',
   phalanx: 'Five blades that fall on the target',
   sigil: 'Ground seal that detonates after 3 s',
   ward: 'Glyph shield around you',
 };
-const WHEEL: { label: string; weapon: Weapon; spell?: SpellId }[] = [
+const WHEEL: { label: string; weapon: Weapon }[] = [
   { label: 'Sword', weapon: 'sword' },
-  { label: 'Bolt', weapon: 'staff', spell: 'bolt' },
-  { label: 'Beam', weapon: 'staff', spell: 'beam' },
-  { label: 'Lightning', weapon: 'staff', spell: 'lightning' },
+  { label: 'Staff', weapon: 'staff' },
   { label: 'Fists', weapon: 'fists' },
-  { label: 'Blades', weapon: 'staff', spell: 'phalanx' },
-  { label: 'Sigil', weapon: 'staff', spell: 'sigil' },
-  { label: 'Ward', weapon: 'staff', spell: 'ward' },
+];
+/** Each tree lists its abilities from basic to advanced; `cycle` is what E steps through by default. */
+const TREES: { id: TreeId; label: string; color: number; abilities: SpellId[]; cycle: SpellId[] }[] = [
+  { id: 'kabbalah', label: 'Kabbalah', color: 0x9fd0ff, abilities: ['bolt', 'beam', 'ward', 'sigil'], cycle: ['bolt', 'beam'] },
+  { id: 'vedic', label: 'Vedic', color: 0xffb04a, abilities: ['bolt', 'burst', 'sigil'], cycle: ['bolt', 'burst'] },
+  { id: 'daoist', label: 'Daoist', color: 0x7fe6b8, abilities: ['bolt', 'lightning', 'phalanx', 'sigil'], cycle: ['bolt', 'lightning'] },
 ];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
 type CharId = 'vita' | 'mannequin';
@@ -409,11 +413,27 @@ class Animator {
   private loco?: THREE.AnimationAction;
   private oneShot?: THREE.AnimationAction;
   private onDone?: () => void;
+  private upper?: THREE.AnimationAction;
+  private upperDone?: () => void;
+  private upperLoop?: THREE.AnimationAction;
+  private upperActions = new Map<string, THREE.AnimationAction>();
+  private clips = new Map<string, THREE.AnimationClip>();
 
   constructor(root: THREE.Object3D, clips: THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(root);
-    for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+    for (const c of clips) {
+      this.actions.set(c.name, this.mixer.clipAction(c));
+      this.clips.set(c.name, c);
+    }
     this.mixer.addEventListener('finished', (e) => {
+      if (e.action === this.upper) {
+        const done = this.upperDone;
+        this.upper = undefined;
+        this.upperDone = undefined;
+        e.action.fadeOut(0.16);
+        done?.();
+        return;
+      }
       if (e.action !== this.oneShot) return;
       const done = this.onDone;
       this.endOneShot(0.18);
@@ -422,7 +442,45 @@ class Animator {
   }
 
   get busy(): boolean {
-    return !!this.oneShot;
+    return !!this.oneShot || !!this.upper;
+  }
+
+  /** Spine, arms and head only, so the clip can play over whatever the legs are doing. */
+  private upperAction(name: string): THREE.AnimationAction | undefined {
+    let a = this.upperActions.get(name);
+    const src = this.clips.get(name);
+    if (!a && src) {
+      const tracks = src.tracks.filter((t) => UPPER_TRACK.test(t.name));
+      a = this.mixer.clipAction(new THREE.AnimationClip(`${name}__upper`, src.duration, tracks));
+      this.upperActions.set(name, a);
+    }
+    return a;
+  }
+
+  /** One-shot on the upper body. Its weight dwarfs locomotion's, so it wins on the bones it owns. */
+  playUpper(name: string, timeScale = 1, fade = 0.08, onDone?: () => void): void {
+    const next = this.upperAction(name);
+    if (!next) {
+      onDone?.();
+      return;
+    }
+    if (this.upper && this.upper !== next) this.upper.fadeOut(fade);
+    next.reset();
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+    next.timeScale = timeScale;
+    next.setEffectiveWeight(UPPER_WEIGHT).fadeIn(fade).play();
+    this.upper = next;
+    this.upperDone = onDone;
+  }
+
+  /** Looping upper-body pose (guard) held over locomotion; null clears it. */
+  setUpperLoop(name: string | null, fade = 0.15): void {
+    const next = name ? this.upperAction(name) : undefined;
+    if (next === this.upperLoop) return;
+    this.upperLoop?.fadeOut(fade);
+    if (next) next.reset().setEffectiveWeight(UPPER_WEIGHT).fadeIn(fade).play();
+    this.upperLoop = next;
   }
 
   has(name: string): boolean {
@@ -470,6 +528,9 @@ class Animator {
     } else o.fadeOut(fade);
   }
 }
+
+const UPPER_TRACK = /^DEF-(head|neck|f_|thumb|hand|forearm|upper_arm|shoulder|spine00[1-3])/;
+const UPPER_WEIGHT = 30;
 
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -938,7 +999,12 @@ async function init(): Promise<void> {
   let charging = false;
   let chargeFx: FxHandle | null = null;
   let spell: SpellId = 'bolt';
-  let sigilTurn = 0;
+  let treeIdx = 0;
+  const cycles = TREES.map((t) => new Set<SpellId>(t.cycle));
+  const lastInTree: SpellId[] = TREES.map((t) => t.cycle[0]);
+  let attackUpper = false;
+  let torsoTwist = 0;
+  let torsoTwistTarget = 0;
   let wheelOpen = false;
   let wheelPick = -1;
   let invOpen = false;
@@ -1040,7 +1106,7 @@ async function init(): Promise<void> {
   }
 
   function castSpell(power: number, fromHand: boolean): void {
-    const accent = MOODS[currentMood].spellColor;
+    const accent = TREES[treeIdx].color;
     const scale = Math.min(2, 0.55 + 0.45 * power);
     const tipObj = currentChar === 'vita' ? staffTipV : staffTipM;
     const handObj = currentChar === 'vita' ? handV : handM;
@@ -1050,6 +1116,10 @@ async function init(): Promise<void> {
     const aim = spellAimPoint.clone();
     if (spell === 'bolt') {
       spawnBolt(spawn, 18 * power, 26 + 10 * power, accent, scale, 2.4);
+    } else if (spell === 'burst') {
+      const at = player.position.clone();
+      fx.play('shockwave', { life: 2.2, params: { scale: 0.3 + 0.12 * power }, place: (h) => h.position.copy(at) });
+      pendingHits.push({ t: 0.08, pos: at, radius: 3.2 + power, dmg: 26 * power });
     } else if (spell === 'beam') {
       beamT = 0;
       beamTick = 0;
@@ -1081,7 +1151,7 @@ async function init(): Promise<void> {
     } else if (spell === 'sigil') {
       const at = groundAt(aim);
       at.y += 0.05;
-      const id = ['sigil-kabbalah', 'sigil-vedic', 'sigil-daoist'][sigilTurn++ % 3];
+      const id = `sigil-${TREES[treeIdx].id}`;
       fx.play(id, { life: 6.4, params: { scale }, place: (h) => h.position.copy(at) });
       pendingHits.push({ t: 3.3, pos: at, radius: 3.2 * scale, dmg: 45 * power });
     } else {
@@ -1103,12 +1173,30 @@ async function init(): Promise<void> {
     attackResolved = false;
     attackT = 0;
     const framed = aiming || stance;
-    if (locked && !framed && dummyDown <= 0) {
-      yaw = Math.atan2(dummy.position.x - player.position.x, dummy.position.z - player.position.z);
+    const moveSpeed = Math.hypot(vel.x, vel.z);
+    const faceYaw = locked && !framed && dummyDown <= 0
+      ? Math.atan2(dummy.position.x - player.position.x, dummy.position.z - player.position.z)
+      : camYaw + Math.PI;
+    // Moving attacks, and every quick throw, play on the upper body only: the legs keep
+    // their stride and the torso twists toward the target instead of the whole body snapping round.
+    const lunging = stance || (hold && weapon !== 'staff');
+    attackUpper = !lunging && (moveSpeed > 0.8 || (weapon === 'staff' && !aiming && !hold));
+    if (attackUpper) {
+      const off = angleDelta(player.rotation.y, faceYaw);
+      torsoTwistTarget = THREE.MathUtils.clamp(off, -1.1, 1.1);
+      // Only what the torso cannot reach is turned with the feet.
+      yaw += off - torsoTwistTarget;
     } else {
-      yaw = camYaw + Math.PI;
+      torsoTwistTarget = 0;
+      yaw = faceYaw;
     }
-    const done = () => (attackT = -1);
+    const play = (name: string, ts: number, fade: number, cb: () => void) =>
+      attackUpper ? anim.playUpper(name, ts, fade, cb) : anim.playOnce(name, ts, fade, cb);
+    const done = () => {
+      attackT = -1;
+      attackUpper = false;
+      torsoTwistTarget = 0;
+    };
     const accent = MOODS[currentMood].spellColor;
     const lunge = (v: number) => vel.set(Math.sin(yaw) * v, 0, Math.cos(yaw) * v);
 
@@ -1118,7 +1206,9 @@ async function init(): Promise<void> {
       const target = !aiming && locked && dummyDown <= 0 ? dummyChest() : computeAimPoint();
       if (!aiming) {
         // Hip casts are rough: the quick throw scatters most, a charged one a little.
-        const spread = (quick ? 0.07 : 0.025) * target.distanceTo(player.position);
+        // Rougher on the move: about 2x at a jog, 3x at a sprint.
+        const moveK = 1 + moveSpeed / SPEED.jog;
+        const spread = (quick ? 0.06 : 0.02) * moveK * target.distanceTo(player.position);
         target.x += (Math.random() - 0.5) * 2 * spread;
         target.y += (Math.random() - 0.5) * spread;
         target.z += (Math.random() - 0.5) * 2 * spread;
@@ -1130,10 +1220,10 @@ async function init(): Promise<void> {
       if (quick && anim.has('OverhandThrow')) {
         const ts = 2.6 + Math.random() * 0.7;
         attackHitAt = 0.62 / ts;
-        anim.playOnce('OverhandThrow', ts, 0.05, done);
+        play('OverhandThrow', ts, 0.05, done);
       } else {
         attackHitAt = quick ? 0.12 : 0.16;
-        anim.playOnce('Spell_Simple_Shoot', quick ? 1.6 : 1.15, 0.07, done);
+        play('Spell_Simple_Shoot', quick ? 1.6 : 1.15, 0.07, done);
       }
     } else if (weapon === 'sword') {
       if (stance && hold) {
@@ -1144,14 +1234,14 @@ async function init(): Promise<void> {
         const dmg = 18 + 16 * charge;
         attackOnHit = () => { slashFx(1.2); meleeHit(dmg, 2.8, true); };
         for (const t of [1.5, 2.6]) pendingHits.push({ t: t / ts, pos: player.position, radius: -2.8, dmg });
-        anim.playOnce(anim.has('Sword_Heavy_Combo') ? 'Sword_Heavy_Combo' : 'Sword_Attack', ts, 0.07, done);
+        play(anim.has('Sword_Heavy_Combo') ? 'Sword_Heavy_Combo' : 'Sword_Attack', ts, 0.07, done);
       } else if (stance) {
         // Guard + tap: lunging thrust.
         playWhoosh(0.8);
         attackHitAt = 0.34;
         lunge(7.5);
         attackOnHit = () => { slashFx(1); meleeHit(40, 3.1, true); };
-        anim.playOnce(anim.has('Sword_Dash') ? 'Sword_Dash' : 'Sword_Attack', 1.1, 0.07, done);
+        play(anim.has('Sword_Dash') ? 'Sword_Dash' : 'Sword_Attack', 1.1, 0.07, done);
       } else if (hold) {
         // Charged cleave; past 60% charge it also cracks the ground.
         playWhoosh(0.6);
@@ -1161,7 +1251,7 @@ async function init(): Promise<void> {
           meleeHit(30 + 40 * charge, 2.8 + 0.6 * charge, true);
           if (charge > 0.6) slam(charge);
         };
-        anim.playOnce('Sword_Attack', 1.25, 0.07, done);
+        play('Sword_Attack', 1.25, 0.07, done);
       } else {
         const comboClips = ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'];
         const chosen = comboClips[swordCombo % 3];
@@ -1170,7 +1260,7 @@ async function init(): Promise<void> {
         attackHitAt = 0.24;
         const dmg = swordCombo === 0 ? 34 : 24;
         attackOnHit = () => { slashFx(0.9); meleeHit(dmg, MELEE_REACH, dmg > 30); };
-        anim.playOnce(anim.has(chosen) ? chosen : 'Sword_Attack', 1.35, 0.06, done);
+        play(anim.has(chosen) ? chosen : 'Sword_Attack', 1.35, 0.06, done);
       }
     } else if (stance && hold) {
       // Guard + hold: shoulder charge.
@@ -1178,12 +1268,12 @@ async function init(): Promise<void> {
       attackHitAt = 0.35;
       lunge(8 + 3 * charge);
       attackOnHit = () => { meleeHit(26 + 30 * charge, 3, true); if (charge > 0.6) slam(charge); };
-      anim.playOnce(anim.has('Shield_Dash') ? 'Shield_Dash' : 'Punch_Cross', 1.3, 0.07, done);
+      play(anim.has('Shield_Dash') ? 'Shield_Dash' : 'Punch_Cross', 1.3, 0.07, done);
     } else if (stance) {
       playWhoosh(1.0);
       attackHitAt = 0.2;
       attackOnHit = () => meleeHit(26, MELEE_REACH, true);
-      anim.playOnce(anim.has('Melee_Hook') ? 'Melee_Hook' : 'Punch_Cross', 1.2, 0.06, done);
+      play(anim.has('Melee_Hook') ? 'Melee_Hook' : 'Punch_Cross', 1.2, 0.06, done);
     } else if (hold) {
       // Charged ki blast from the palm.
       attackHitAt = 0.24;
@@ -1196,7 +1286,7 @@ async function init(): Promise<void> {
         if (from.y < player.position.y + 0.9) from.y = player.position.y + 1.25;
         spawnBolt(from, 20 + 30 * charge, 22, 0xffcf6e, 0.9 + 0.8 * charge, 0.9 + 0.6 * charge);
       };
-      anim.playOnce('Punch_Cross', 1.15, 0.07, done);
+      play('Punch_Cross', 1.15, 0.07, done);
     } else {
       playWhoosh(1.25 + fistCombo * 0.1);
       const fistClips = ['Punch_Jab', 'Punch_Cross', 'Melee_Hook'];
@@ -1205,7 +1295,7 @@ async function init(): Promise<void> {
       attackHitAt = 0.19;
       const dmg = fistCombo === 0 ? 22 : 14;
       attackOnHit = () => meleeHit(dmg, MELEE_REACH, false);
-      anim.playOnce(anim.has(chosen) ? chosen : 'Punch_Jab', 1.55, 0.06, done);
+      play(anim.has(chosen) ? chosen : 'Punch_Jab', 1.55, 0.06, done);
     }
   }
 
@@ -1270,7 +1360,11 @@ async function init(): Promise<void> {
     }
     if (e.code === 'Tab') {
       e.preventDefault();
-      locked = !locked && dummyDown <= 0;
+      setTree((treeIdx + 1) % TREES.length);
+    }
+    if (e.code === 'KeyE') {
+      const list = TREES[treeIdx].abilities.filter((a) => cycles[treeIdx].has(a));
+      setSpell(list[(list.indexOf(spell) + 1) % list.length]);
     }
     if (e.code === 'KeyQ' && !invOpen) openWheel();
     if (e.code === 'KeyI' || (e.code === 'Escape' && invOpen)) toggleInventory(!invOpen);
@@ -1336,6 +1430,10 @@ async function init(): Promise<void> {
     }
     if (document.pointerLockElement !== renderer.domElement) tryPointerLock();
     if (wheelOpen || invOpen) return;
+    if (e.button === 1) {
+      e.preventDefault();
+      locked = !locked && dummyDown <= 0;
+    }
     if (e.button === 2) rmbHeld = true;
     else if (e.button === 0) lmbDownAt = performance.now();
   });
@@ -1366,13 +1464,39 @@ async function init(): Promise<void> {
     wheelEl.appendChild(el);
     return el;
   });
-  const loadoutLabel = () => (weapon === 'staff' ? `Staff · ${SPELL_LABEL[spell]}` : WEAPON_LABEL[weapon]);
+  const loadoutLabel = () => `${WEAPON_LABEL[weapon]} · ${TREES[treeIdx].label}: ${SPELL_LABEL[spell]}`;
 
-  function equip(w: Weapon, sp?: SpellId): void {
-    weapon = w;
-    if (sp) spell = sp;
+  function refreshInventory(): void {
     invEl.querySelectorAll<HTMLElement>('[data-weapon]').forEach((b) => b.classList.toggle('active', b.dataset.weapon === weapon));
-    invEl.querySelectorAll<HTMLElement>('[data-spell]').forEach((b) => b.classList.toggle('active', b.dataset.spell === spell));
+    invEl.querySelectorAll<HTMLElement>('[data-spell]').forEach((b) => {
+      const t = Number(b.dataset.tree);
+      const sp = b.dataset.spell as SpellId;
+      b.classList.toggle('active', cycles[t].has(sp));
+      b.classList.toggle('current', t === treeIdx && sp === spell);
+    });
+    invEl.querySelectorAll<HTMLElement>('[data-tree-head]').forEach((h) => h.classList.toggle('current', Number(h.dataset.treeHead) === treeIdx));
+  }
+  function equip(w: Weapon): void {
+    weapon = w;
+    refreshInventory();
+  }
+  function setSpell(sp: SpellId): void {
+    spell = sp;
+    lastInTree[treeIdx] = sp;
+    refreshInventory();
+  }
+  function setTree(i: number): void {
+    treeIdx = i;
+    const keep = lastInTree[i];
+    setSpell(cycles[i].has(keep) ? keep : TREES[i].abilities.find((a) => cycles[i].has(a))!);
+  }
+  /** Inventory click: add or remove an ability from its tree's E cycle (one always stays). */
+  function toggleAbility(t: number, sp: SpellId): void {
+    if (cycles[t].has(sp)) {
+      if (cycles[t].size > 1) cycles[t].delete(sp);
+    } else cycles[t].add(sp);
+    if (t === treeIdx && !cycles[t].has(spell)) setTree(t);
+    else refreshInventory();
   }
 
   function updateWheel(): void {
@@ -1399,7 +1523,7 @@ async function init(): Promise<void> {
     if (!wheelOpen) return;
     wheelOpen = false;
     wheelEl.classList.remove('open');
-    if (apply && wheelPick >= 0) equip(WHEEL[wheelPick].weapon, WHEEL[wheelPick].spell);
+    if (apply && wheelPick >= 0) equip(WHEEL[wheelPick].weapon);
   }
 
   function toggleInventory(open: boolean): void {
@@ -1417,7 +1541,7 @@ async function init(): Promise<void> {
   const WEAPON_NOTE: Record<Weapon, string> = {
     fists: 'Tap: jab, cross, hook. Hold: charged ki blast. Guard: hook, shoulder charge.',
     sword: 'Tap: 3-hit string. Hold: charged cleave. Guard: thrust, heavy string.',
-    staff: 'Tap: quick throw. Hold: charged cast. Right click: aim.',
+    staff: 'Casts the current ability. Tap: quick throw. Hold: charged. Right click: aim.',
   };
   (Object.keys(WEAPON_LABEL) as Weapon[]).forEach((w) => {
     const b = document.createElement('button');
@@ -1426,12 +1550,22 @@ async function init(): Promise<void> {
     b.onclick = () => equip(w);
     invWeapons.appendChild(b);
   });
-  (Object.keys(SPELL_LABEL) as SpellId[]).forEach((sp) => {
-    const b = document.createElement('button');
-    b.dataset.spell = sp;
-    b.innerHTML = `<strong>${SPELL_LABEL[sp]}</strong><span>${SPELL_NOTE[sp]}</span>`;
-    b.onclick = () => equip('staff', sp);
-    invSpells.appendChild(b);
+  TREES.forEach((tree, t) => {
+    const head = document.createElement('h3');
+    head.dataset.treeHead = String(t);
+    head.textContent = tree.label;
+    head.style.setProperty('--tree', `#${tree.color.toString(16).padStart(6, '0')}`);
+    const grid = document.createElement('div');
+    grid.className = 'inv-grid';
+    for (const sp of tree.abilities) {
+      const b = document.createElement('button');
+      b.dataset.spell = sp;
+      b.dataset.tree = String(t);
+      b.innerHTML = `<strong>${SPELL_LABEL[sp]}</strong><span>${SPELL_NOTE[sp]}</span>`;
+      b.onclick = () => toggleAbility(t, sp);
+      grid.appendChild(b);
+    }
+    invSpells.append(head, grid);
   });
   equip(weapon);
 
@@ -1485,13 +1619,14 @@ async function init(): Promise<void> {
     if (locked && dist > 30) locked = false;
 
     const attacking = attackT >= 0;
+    const rooted = attacking && !attackUpper;
     if (dashT > 0) {
       dashT -= dt;
       const k = Math.max(0.25, dashT / DASH_TIME);
       vel.copy(dashDir).multiplyScalar(DASH_SPEED * k);
       if (dashT <= 0) anim.endOneShot(0.15);
     } else {
-      const top = attacking
+      const top = rooted
         ? 0
         : crouch
           ? SPEED.crouch
@@ -1504,7 +1639,7 @@ async function init(): Promise<void> {
                 : SPEED.jog;
       const want = dir.clone().multiplyScalar(top);
       const reversing = moving && vel.lengthSq() > 1 && want.dot(vel) < 0;
-      let rate = !moving || attacking ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
+      let rate = !moving || rooted ? BRAKE : reversing ? REVERSE_ACCEL : ACCEL;
       if (!grounded) rate *= AIR_CONTROL;
       const dv = want.sub(vel);
       const maxStep = rate * dt;
@@ -1551,13 +1686,13 @@ async function init(): Promise<void> {
     let wantYaw = yaw;
     if (dashT > 0) wantYaw = Math.atan2(dashDir.x, dashDir.z);
     else if (framed || (charging && !locked)) wantYaw = camYaw + Math.PI;
-    else if (locked && (attacking || !sprintHeld)) wantYaw = targetYaw;
-    else if (attacking) wantYaw = yaw;
+    else if (locked && (rooted || !sprintHeld)) wantYaw = targetYaw;
+    else if (rooted) wantYaw = yaw;
     else if (speed > 0.3) wantYaw = Math.atan2(vel.x, vel.z);
     const d = angleDelta(yaw, wantYaw);
     yaw += THREE.MathUtils.clamp(d, -TURN_RATE * dt, TURN_RATE * dt);
 
-    const wantWarp = (framed || (locked && !sprintHeld)) && grounded && dashT <= 0 && !attacking && speed > 0.25;
+    const wantWarp = (framed || (locked && !sprintHeld)) && grounded && dashT <= 0 && !rooted && speed > 0.25;
     let locoDir = 1;
     let targetWarp = 0;
     if (wantWarp) {
@@ -1565,13 +1700,17 @@ async function init(): Promise<void> {
       const moveAngle = angleDelta(yaw, travelYaw);
       if (Math.abs(moveAngle) > Math.PI * 0.6) {
         locoDir = -1;
-        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.15, 1.15);
+        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.45, 1.45);
       } else {
-        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.15, 1.15);
+        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.45, 1.45);
       }
     }
     warpYaw = THREE.MathUtils.damp(warpYaw, targetWarp, 12, dt);
     player.rotation.y = yaw + warpYaw;
+    torsoTwist = THREE.MathUtils.damp(torsoTwist, attackUpper ? torsoTwistTarget : 0, 16, dt);
+    // Guard is held on the upper body while the legs keep moving.
+    const guardClip = weapon === 'sword' && anim.has('Sword_Block') ? 'Sword_Block' : anim.has('Idle_Shield_Loop') ? 'Idle_Shield_Loop' : null;
+    anim.setUpperLoop(stance && !attacking && dashT <= 0 && grounded && speed >= 0.25 ? guardClip : null);
 
     // Locomotion
     const walkCut = (SPEED.walk + SPEED.jog) * 0.5;
@@ -1746,12 +1885,13 @@ async function init(): Promise<void> {
     dummyAnim.mixer.update(dt);
 
     // Counter-twist spine for orientation-warped strafing
-    if (Math.abs(warpYaw) > 1e-3 && spineBones.length) {
+    const spineYaw = torsoTwist - warpYaw;
+    if (Math.abs(spineYaw) > 1e-3 && spineBones.length) {
       player.updateMatrixWorld(true);
       const weights = [0.4, 0.35, 0.25];
       const worldUp = new THREE.Vector3(0, 1, 0);
       for (let i = 0; i < spineBones.length; i++) {
-        applyWorldDelta(spineBones[i], new THREE.Quaternion().setFromAxisAngle(worldUp, -warpYaw * (weights[i] ?? 0.25)));
+        applyWorldDelta(spineBones[i], new THREE.Quaternion().setFromAxisAngle(worldUp, spineYaw * (weights[i] ?? 0.25)));
       }
     }
 
