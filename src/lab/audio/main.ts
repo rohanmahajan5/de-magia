@@ -519,7 +519,7 @@ $<HTMLInputElement>('#variation').onchange = (e) => (engine.variation = (e.targe
 for (const bus of ['sfx', 'amb', 'music'] as const) $<HTMLInputElement>(`#vol-${bus}`).oninput = (e) => (engine.buses[bus].gain.value = +(e.target as HTMLInputElement).value);
 $('#stop-all').onclick = stopAll;
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || (e.target as HTMLElement).tagName === 'SELECT') return;
+  if (e.code !== 'Space' || ['SELECT', 'BUTTON', 'INPUT', 'A'].includes((e.target as HTMLElement).tagName)) return;
   e.preventDefault();
   if (selected.cat === 'foot') void engine.playFiles(selected.files!, {});
   else void trigger(selected);

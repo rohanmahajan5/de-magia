@@ -40,7 +40,9 @@ export class Stage {
   private clock = new THREE.Clock();
   private rangeRing: THREE.Mesh;
   private link: THREE.Line;
-  private t = 0;
+  /** Metres travelled and angle swept in the current motion, so speed/radius changes never teleport the actor. */
+  private dist = 0;
+  private angle = 0;
 
   motion: Motion = 'idle';
   radius = 5;
@@ -160,8 +162,13 @@ export class Stage {
     this.actor.add(gltf.scene);
     this.mixer = new THREE.AnimationMixer(gltf.scene);
     for (const c of gltf.animations) this.clips.set(c.name, c);
-    this.mixer.addEventListener('finished', () => this.play('Idle_Loop'));
-    this.play('Idle_Loop');
+    this.mixer.addEventListener('finished', () => this.play(this.baseAnim()));
+    this.play(this.baseAnim());
+  }
+
+  private baseAnim(): string {
+    if (this.motion === 'idle') return 'Idle_Loop';
+    return this.speed > 2.4 ? 'Jog_Fwd_Loop' : 'Walk_Loop';
   }
 
   play(name: string, restart = false): void {
@@ -200,12 +207,13 @@ export class Stage {
 
   setMotion(m: Motion): void {
     this.motion = m;
-    this.t = 0;
+    this.dist = 0;
+    this.angle = 0;
     if (m === 'idle') {
       this.actor.position.set(0, 0, 0);
       this.actor.rotation.y = 0;
-      this.play('Idle_Loop');
-    } else this.play(this.speed > 2.4 ? 'Jog_Fwd_Loop' : 'Walk_Loop');
+    }
+    this.play(this.baseAnim());
   }
 
   setView(view: 'orbit' | 'top' | 'ear'): void {
@@ -245,22 +253,21 @@ export class Stage {
 
   private frame(): void {
     const dt = Math.min(this.clock.getDelta(), 0.05);
-    this.t += dt;
+    this.dist += dt * this.speed;
+    this.angle += (dt * this.speed) / this.radius;
     const a = this.actor;
     const prev = a.position.clone();
     if (this.motion === 'circle') {
-      const w = this.speed / this.radius;
-      a.position.set(Math.sin(this.t * w) * this.radius, 0, -Math.cos(this.t * w) * this.radius);
+      a.position.set(Math.sin(this.angle) * this.radius, 0, -Math.cos(this.angle) * this.radius);
     } else if (this.motion === 'flyby') {
       const span = 12;
-      const period = (span * 4) / this.speed;
-      const ph = (this.t % period) / period;
+      const ph = (this.dist % (span * 4)) / (span * 4);
       const x = ph < 0.5 ? -span + ph * 4 * span : span - (ph - 0.5) * 4 * span;
       a.position.set(x, 0, -Math.min(this.radius, 3));
     } else if (this.motion === 'approach') {
       const far = 18;
-      const period = ((far - 1) * 2) / this.speed;
-      const ph = (this.t % period) / period;
+      const lap = (far - 1) * 2;
+      const ph = (this.dist % lap) / lap;
       const d = ph < 0.5 ? far - ph * 2 * (far - 1) : 1 + (ph - 0.5) * 2 * (far - 1);
       a.position.set(0, 0, -d);
     }
