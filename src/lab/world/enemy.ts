@@ -325,7 +325,7 @@ export class Duelist {
     hand?.add(sword);
     this.handR = hand;
     this.sigil = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.62, 0.62),
+      new THREE.PlaneGeometry(0.9, 0.9),
       new THREE.MeshBasicMaterial({ map: sigilTexture(), color: BOLT_COLOR, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
     );
     this.sigil.renderOrder = 9;

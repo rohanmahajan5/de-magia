@@ -928,7 +928,8 @@ async function init(): Promise<void> {
     onPlayerHit: (_dmg, heavy, from) => {
       attackT = -1;
       attackOnHit = null;
-      anim.playOnce(heavy ? 'Hit_Knockback' : Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', heavy ? 1.2 : 1, 0.05);
+      if (heavy) anim.playOnce('Hit_Knockback', 1.2, 0.05, () => anim.playOnce('LayToIdle', 1.5, 0.15));
+      else anim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
       vel.subVectors(player.position, from).setY(0).setLength(heavy ? 4.5 : 1.8);
     },
     onPlayerGuard: (parried) => anim.playOnce('Sword_Block', parried ? 1.8 : 1.4, 0.05),
