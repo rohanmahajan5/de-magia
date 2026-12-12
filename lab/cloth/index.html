@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: cloth, hair and secondary motion</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe6ff; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #17324a; }
+      canvas { display: block; position: fixed; inset: 0; }
+      #panel { position: fixed; left: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow-y: auto; background: rgba(255, 255, 255, 0.86); border-radius: 12px; padding: 12px 14px; box-shadow: 0 4px 18px rgba(30, 80, 120, 0.18); font-size: 13px; line-height: 1.4; }
+      #panel h1 { font-size: 15px; margin: 0 0 2px; }
+      #panel p { margin: 4px 0 8px; }
+      #panel button { display: block; width: 100%; text-align: left; margin: 3px 0; padding: 6px 9px; border: 1px solid #b9d6e8; border-radius: 8px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+      #panel button.on { background: #1fb8b0; border-color: #1fb8b0; color: #fff; font-weight: 600; }
+      #panel .tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 700; color: #fff; margin-right: 4px; }
+      #panel .keep { background: #2e9e5b; } #panel .maybe { background: #d99a1c; } #panel .drop { background: #c9503f; }
+      #panel a { color: #0e7f8c; }
+      #stats { position: fixed; left: 12px; bottom: 10px; font-size: 12px; background: rgba(255, 255, 255, 0.8); border-radius: 8px; padding: 4px 9px; }
+      #label { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); font-size: 17px; font-weight: 700; background: rgba(255, 255, 255, 0.86); border-radius: 10px; padding: 5px 14px; display: none; }
+      body.shot #panel, body.shot .lil-gui, body.shot #stats { display: none; }
+      body.shot #label { display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="panel">
+      <h1>Cloth, hair and secondary motion</h1>
+      <p>Pick a technique. The same robe, cape, sleeves, sashes, hair and ornaments are rebuilt with each one. Drag to orbit, wheel to zoom.</p>
+      <div id="techs"></div>
+      <div id="blurb"></div>
+    </div>
+    <div id="label"></div>
+    <div id="stats"></div>
+    <script type="module" src="/src/lab/cloth/main.ts"></script>
+  </body>
+</html>
