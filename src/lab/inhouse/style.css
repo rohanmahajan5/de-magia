@@ -23,3 +23,8 @@ button.active { background: #1f7f93; border-color: #1f7f93; color: #fff; }
 #toggles { display: flex; gap: 16px; font-size: 13px; background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(28, 39, 64, 0.12); border-radius: 999px; padding: 7px 16px; backdrop-filter: blur(8px); }
 #toggles label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 body.shot #title, body.shot #assets, body.shot #info, body.shot #controls { display: none; }
+@media (max-width: 720px) {
+  #info { top: auto; right: 12px; left: 12px; bottom: 150px; width: auto; pointer-events: none; }
+  #info p { display: none; }
+  #assets { left: 12px; width: 170px; }
+}
