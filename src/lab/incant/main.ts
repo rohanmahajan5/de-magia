@@ -283,13 +283,13 @@ let frames = 0;
 let fpsAcc = 0;
 
 function tick(nowMs: number): void {
-  const dtReal = Math.min(0.05, Math.max(0.001, (nowMs - lastTs) / 1000));
+  const dtWall = Math.max(0.001, (nowMs - lastTs) / 1000);
   lastTs = nowMs;
 
-  stepAll(dtReal, true);
+  stepAll(dtWall, true);
 
   frames++;
-  fpsAcc += dtReal;
+  fpsAcc += dtWall;
   if (fpsAcc >= 0.5) {
     $('status').textContent = `${Math.round(frames / fpsAcc)} fps · ${scene.timeScale.toFixed(2)}× time`;
     frames = 0;
@@ -298,13 +298,14 @@ function tick(nowMs: number): void {
   requestAnimationFrame(tick);
 }
 
-function stepAll(dtReal: number, draw: boolean): void {
+function stepAll(dtWall: number, draw: boolean): void {
   if (activeSession) {
-    const res = updateSession(activeSession, dtReal);
+    const res = updateSession(activeSession, dtWall);
     if (res) completeCast(res);
   }
 
-  scene.step(dtReal, draw);
+  const dtScene = Math.min(0.05, dtWall);
+  scene.step(dtScene, draw);
   overlay.render(activeSession, scene.realTime);
 
   // Sync HUD indicators
