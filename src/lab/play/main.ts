@@ -371,6 +371,20 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     } else dummyAnim.playOnce(Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', 1, 0.05);
   }
 
+  const aimTargets: THREE.Object3D[] = [dummyHit, ground, ...blocks];
+  const spellAimPoint = new THREE.Vector3();
+
+  function computeAimPoint(): THREE.Vector3 {
+    camera.updateMatrixWorld(true);
+    raycaster.setFromCamera(screenCenter, camera);
+    const hits = raycaster.intersectObjects(aimTargets, false);
+    for (const h of hits) {
+      if (h.object === dummyHit && dummyDown > 0) continue;
+      if (h.distance > 1.5) return h.point.clone();
+    }
+    return raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 60);
+  }
+
   function startAttack(spell: boolean): void {
     if (anim.busy || !grounded || dashT > 0) return;
     attackIsSpell = spell;
@@ -378,6 +392,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     attackT = 0;
     if (spell) {
       attackHitAt = 0.18;
+      spellAimPoint.copy(computeAimPoint());
       anim.playOnce('Spell_Simple_Shoot', 1, 0.08, () => (attackT = -1));
     } else if (weapon === 'sword') {
       attackHitAt = 0.45;
@@ -390,7 +405,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       anim.playOnce(punchAlt ? 'Punch_Jab' : 'Punch_Cross', 1.6, 0.06, () => (attackT = -1));
     }
     // Attacks aim at the target when locked on, otherwise where the camera looks.
-    if (!locked) yaw = camYaw + Math.PI;
+    if (!locked || aiming) yaw = camYaw + Math.PI;
   }
 
   function startDash(): void {
@@ -526,19 +541,6 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   camera.position.copy(camPos);
   const clock = new THREE.Clock();
 
-  const aimTargets: THREE.Object3D[] = [dummyHit, ground, ...blocks];
-
-  function computeAimPoint(): THREE.Vector3 {
-    camera.updateMatrixWorld(true);
-    raycaster.setFromCamera(screenCenter, camera);
-    const hits = raycaster.intersectObjects(aimTargets, false);
-    for (const h of hits) {
-      if (h.object === dummyHit && dummyDown > 0) continue;
-      if (h.distance > 1.5) return h.point.clone();
-    }
-    return raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 60);
-  }
-
   function step(dt: number): void {
     const crouch = keys.has('KeyC') && grounded;
     sprintHeld = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && performance.now() - shiftDownAt >= TAP_MS && !crouch && !aiming;
@@ -645,8 +647,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
         if (attackIsSpell) {
           const m = new THREE.Mesh(boltGeo, boltMat);
           const spawn = hand ? hand.getWorldPosition(new THREE.Vector3()) : player.position.clone().setY(player.position.y + 1.35);
-          const aimPoint = computeAimPoint();
-          const shotDir = aimPoint.sub(spawn).normalize();
+          const shotDir = spellAimPoint.clone().sub(spawn).normalize();
           m.position.copy(spawn);
           const light = new THREE.PointLight(0x8fd0ff, 6, 6);
           m.add(light);
