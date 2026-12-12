@@ -85,7 +85,7 @@ export function makeGrass(o: GrassOpts): THREE.Mesh {
         float g = gust(aOffset.xz);
         vec3 wind = vec3(uWindDir.x, 0.0, uWindDir.y);
         float lean = (0.12 + g * 0.9) * uWindStrength; float hh = h * h;
-        p += wind * lean * hh * H * 0.85; p.y -= lean * lean * hh * H * 0.3;
+        p += wind * lean * hh * H * 0.85; p.y -= min(lean * lean * 0.3, 0.7) * hh * H; // never push the tip below the root
         p.x += sin(uTime * 3.1 + aParams.w * 31.0) * 0.035 * hh * uWindStrength;
         vec3 wp = aOffset + p;
         vH = h; vG = g; vR = aParams.w; vW = wp; vRoot = aOffset;
