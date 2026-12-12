@@ -9,7 +9,7 @@ import { Stage, type StageName } from '../vfx/core/stage';
 import type { FxStyle } from '../vfx/core/types';
 import { FxRunner, type FxHandle } from '../world/fx';
 import {
-  CAST_CLIPS, canUnlock, chargeFromHold, defaultCycles, hitDelay, HOLD_MS, isUnlocked, lockFrom, masteryMult, MAX_TIER, nextInCycle, nextTree,
+  CAST_CLIPS, canUnlock, chargeFromHold, defaultCycles, hitDelay, HOLD_MS, isUnlocked, lockFrom, masteryMult, MAX_CYCLE, MAX_TIER, nextInCycle, nextTree,
   poolMax, poolRegen, pruneCycles, resolveCast, SPELL_BY_ID, SPELLS, START_PROGRESS, toggleInCycle, TRADITION_IDS, TRADITIONS, treeOf, unlock,
   UNLOCK_COST, type Cycles, type Progress, type SpellDef, type TraditionId,
 } from './roster';
@@ -229,7 +229,7 @@ function renderTrees(): void {
           ev.stopPropagation();
           if (!canUnlock(state.progress, t, s.tier, state.insight)) { say(`Need ${UNLOCK_COST[s.tier]} insight to unlock ${s.name}.`); return; }
           state.insight -= UNLOCK_COST[s.tier]; state.progress = unlock(state.progress, t);
-          if (state.cycles[t].length < 4) state.cycles = toggleInCycle(state.cycles, s, state.progress);
+          if (state.cycles[t].length < MAX_CYCLE) state.cycles = toggleInCycle(state.cycles, s, state.progress);
           save(); select(s);
         };
         ctl.append(u);
@@ -437,7 +437,12 @@ async function boot(): Promise<void> {
 
   ($('style') as HTMLSelectElement).onchange = (e) => { fxStyle = (e.target as HTMLSelectElement).value as FxStyle; fx.style = fxStyle; };
   ($('stage') as HTMLSelectElement).onchange = (e) => stage.set((e.target as HTMLSelectElement).value as StageName);
-  $('unlock-all').onclick = () => { state.progress = { kabbalah: MAX_TIER, vedic: MAX_TIER, daoist: MAX_TIER }; save(); renderTrees(); renderDetail(); };
+  $('unlock-all').onclick = () => {
+    const before = state.progress;
+    state.progress = { kabbalah: MAX_TIER, vedic: MAX_TIER, daoist: MAX_TIER };
+    // Same as unlocking one tier at a time: newly opened spells join the cycle while there is room.
+    for (const sp of SPELLS) if (!isUnlocked(before, sp) && state.cycles[sp.tradition].length < MAX_CYCLE) state.cycles = toggleInCycle(state.cycles, sp, state.progress);
+    save(); renderTrees(); renderDetail(); };
   $('reset').onclick = () => { state.progress = { ...START_PROGRESS }; state.cycles = defaultCycles(state.progress); state.insight = 6; pool = poolMax(state.progress); save(); select(treeOf(tree)[0]); };
 
   if (query.has('clean')) document.body.classList.add('clean');
