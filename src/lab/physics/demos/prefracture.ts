@@ -50,6 +50,7 @@ export const prefracture: DemoDef = {
     const build = (): void => {
       for (const c of chunks) {
         phys.remove(c.body);
+        c.mesh.removeFromParent();
         c.mesh.geometry.dispose();
       }
       for (const b of extras) phys.remove(b);

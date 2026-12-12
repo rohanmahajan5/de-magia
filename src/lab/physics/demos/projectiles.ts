@@ -19,8 +19,10 @@ interface Shot {
   life: number;
   bounces: number;
   dead: boolean;
+  /** Velocity going into the current physics step. */
+  pre: THREE.Vector3;
   /** Rock sling: hover phase before launch. */
-  hold?: { until: number; vel: THREE.Vector3 };
+  hold?: { until: number; target: THREE.Vector3 };
   hitOnce: Set<number>;
 }
 
@@ -135,6 +137,13 @@ export const projectiles: DemoDef = {
       fx.ring(new THREE.Vector3(c.x, 0.05, c.z), color, radius);
     };
 
+    const drop = (s: Shot): void => {
+      phys.remove(s.body);
+      const m = s.mesh as THREE.Mesh;
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    };
+
     const kill = (s: Shot): void => {
       if (s.dead) return;
       s.dead = true;
@@ -144,7 +153,9 @@ export const projectiles: DemoDef = {
       if (s.dead || s.hold) return;
       const ob = other.parent();
       const p = v3(s.body.translation());
-      const vel = v3(s.body.linvel());
+      // Read before any smash() below removes the other body; velocity is the one before the contact was resolved.
+      const otherPos = v3(other.translation());
+      const vel = s.pre.clone();
       const dir = vel.clone().normalize();
       const color = COLOR[s.spell];
       const actor = actors.find((a) => a.owns(other));
@@ -157,7 +168,7 @@ export const projectiles: DemoDef = {
         else if (brk && !brk.tough) smash(brk, p, dir, 6);
         else if (ob?.isDynamic()) ob.applyImpulse(dir.clone().multiplyScalar(ob.mass() * 9).setY(ob.mass() * 3), true);
         else return;
-        fx.flash(v3(other.translation()), color, 1.6);
+        fx.flash(otherPos, color, 1.6);
         return;
       }
       if (s.spell === 'glint bolt') {
@@ -205,7 +216,7 @@ export const projectiles: DemoDef = {
         .setCollisionGroups(groups(G.SHOT, 0xffff & ~G.SHOT));
       phys.world.createCollider(col, body);
       phys.track(m, body);
-      const s: Shot = { spell, body, mesh: m, age: 0, life: 6, bounces: 0, dead: false, hitOnce: new Set() };
+      const s: Shot = { spell, body, mesh: m, age: 0, life: 6, bounces: 0, dead: false, pre: new THREE.Vector3(), hitOnce: new Set() };
       phys.onHit(body, (other) => onHit(s, other));
       shots.push(s);
       return s;
@@ -241,7 +252,7 @@ export const projectiles: DemoDef = {
           const s = spawn(spell, start, 0.24, { density: 14, gravity: 0 });
           const hover = start.clone().setY(2.3 + (i === 1 ? 0.4 : 0));
           s.body.setLinvel({ x: 0, y: (hover.y - start.y) / 0.45, z: 0 }, true);
-          s.hold = { until: 0.45 + i * 0.12, vel: aim(hover, target.clone().add(side.multiplyScalar(0.4)), 24, 1) };
+          s.hold = { until: 0.45 + i * 0.12, target: target.clone().add(side.multiplyScalar(0.4)) };
           fx.ring(start.clone().setY(0.05), COLOR[spell], 0.8, 0.5);
         }
       } else if (spell === 'bouncing orb') {
@@ -268,6 +279,8 @@ export const projectiles: DemoDef = {
         spellCtl.updateDisplay();
       }
       if (code === 'KeyR') {
+        shots.forEach(drop);
+        shots.length = 0;
         actors.forEach((a) => a.reset());
         build();
       }
@@ -285,20 +298,21 @@ export const projectiles: DemoDef = {
           s.age += dt;
           if (s.hold && s.age >= s.hold.until) {
             s.body.setGravityScale(1, true);
-            s.body.setLinvel(s.hold.vel, true);
+            s.body.setLinvel(aim(v3(s.body.translation()), s.hold.target, 24, 1), true);
             s.hold = undefined;
           } else if (s.hold) {
             const v = s.body.linvel();
             s.body.setLinvel({ x: v.x * 0.9, y: v.y * 0.93, z: v.z * 0.9 }, true);
           }
         }
+        for (const s of shots) s.pre.copy(v3(s.body.linvel()));
         phys.step(dt);
         actors.forEach((a) => a.post());
         for (let i = shots.length - 1; i >= 0; i--) {
           const s = shots[i];
           if (!s.dead && s.mesh.children[0]?.visible) fx.trail(s.mesh.position, COLOR[s.spell], s.spell === 'meteor' ? 1.6 : 0.5, 0.3);
           if (s.dead || s.age > s.life || s.mesh.position.y < -5) {
-            phys.remove(s.body);
+            drop(s);
             shots.splice(i, 1);
           }
         }

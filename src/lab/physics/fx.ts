@@ -114,6 +114,10 @@ export class Fx {
       it.life -= dt;
       if (it.life <= 0) {
         it.obj.removeFromParent();
+        // Sprites share one geometry; meshes and points own theirs.
+        const o = it.obj as THREE.Mesh;
+        if (!(o as unknown as THREE.Sprite).isSprite) o.geometry?.dispose();
+        (o.material as THREE.Material | undefined)?.dispose();
         this.items.splice(i, 1);
       } else it.tick(1 - it.life / it.max, dt);
     }

@@ -78,9 +78,10 @@ export class Actor {
     if (this.state !== 'ragdoll') {
       this.state = 'ragdoll';
       this.collider.setEnabled(false);
+      // Activate first: stopping the mixer puts the bones back in the bind pose.
+      this.ragdoll.activate(vel);
       this.man.mixer.stopAllAction();
       this.man.current = null;
-      this.ragdoll.activate(vel);
       this.rest = 0;
     } else {
       for (const p of this.ragdoll.parts) {

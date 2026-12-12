@@ -40,9 +40,19 @@ export const addon: DemoDef = {
     camera.position.set(6, 5, 10);
     controls.target.set(0, 1, 0);
     let alive = true;
+    // The addon starts a setInterval it never exposes; catch its id so the simulation stops with the demo.
+    const timers: number[] = [];
+    const realSetInterval = window.setInterval;
     try {
       const { RapierPhysics } = await import('three/examples/jsm/physics/RapierPhysics.js');
+      window.setInterval = ((...a: Parameters<typeof realSetInterval>) => {
+        const id = realSetInterval(...a);
+        timers.push(id);
+        return id;
+      }) as typeof window.setInterval;
       const physics = await RapierPhysics();
+      window.setInterval = realSetInterval;
+      if (!alive) timers.forEach((id) => clearInterval(id));
       if (alive) {
         physics.addMesh(floor);
         physics.addMesh(boxes, 1);
@@ -55,6 +65,7 @@ export const addon: DemoDef = {
         });
       }
     } catch (err) {
+      window.setInterval = realSetInterval;
       status = `addon failed to load its CDN copy of Rapier: ${(err as Error).message}`;
     }
     return {
@@ -63,6 +74,7 @@ export const addon: DemoDef = {
       },
       dispose() {
         alive = false;
+        timers.forEach((id) => clearInterval(id));
       },
     };
   },
