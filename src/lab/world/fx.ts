@@ -35,19 +35,29 @@ export class FxRunner {
   private slots = new Map<string, Slot[]>();
   private clock = 0;
 
-  static async create(scene: THREE.Scene, camera: THREE.PerspectiveCamera): Promise<FxRunner> {
+  static async create(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    post: PostPipeline | null = null
+  ): Promise<FxRunner> {
     const assets = await loadAssets('/vfx/');
     G.uNoise.value = assets.noise;
     return new FxRunner({
       scene,
       camera,
       assets,
-      // Only the god-ray effect touches the post pipeline, and the world does not use it.
-      post: null as unknown as PostPipeline,
+      post: post as PostPipeline,
       // Effects drive this light; it is kept out of the scene so casting never changes the light count.
       light: new THREE.PointLight(),
       dummy: null,
     });
+  }
+
+  hasActive(): boolean {
+    for (const list of this.slots.values()) {
+      for (const s of list) if (s.life > 0) return true;
+    }
+    return false;
   }
 
   private constructor(ctx: FxContext) {
