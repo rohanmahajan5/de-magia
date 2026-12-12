@@ -6,7 +6,8 @@
     <title>De Magia lab: cloth, hair and secondary motion</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe6ff; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #17324a; }
-      canvas { display: block; position: fixed; inset: 0; }
+      canvas { display: block; position: fixed; inset: 0; z-index: 0; }
+      #panel, #stats, #label { z-index: 1; }
       #panel { position: fixed; left: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow-y: auto; background: rgba(255, 255, 255, 0.86); border-radius: 12px; padding: 12px 14px; box-shadow: 0 4px 18px rgba(30, 80, 120, 0.18); font-size: 13px; line-height: 1.4; }
       #panel h1 { font-size: 15px; margin: 0 0 2px; }
       #panel p { margin: 4px 0 8px; }
