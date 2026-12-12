@@ -129,6 +129,7 @@ export class RigPose {
   links: BoneLink[] = [];
   hipsRest = new THREE.Vector3(); // hips position relative to root, world units
   hipHeight = 1;
+  mover?: THREE.Object3D; // ancestor of both hips and legs when the legs are not parented to the hips
   restLocal = new Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }>();
 
   constructor(public root: THREE.Object3D, bones: Map<string, THREE.Object3D>) {
@@ -148,6 +149,10 @@ export class RigPose {
     this.links.sort((a, b) => a.depth - b.depth);
     const hips = bones.get('hips');
     if (hips) {
+      const leg = bones.get('leftUpperLeg');
+      let m = hips;
+      while (leg && m !== leg && !isAncestor(m, leg) && m.parent && m.parent !== root) m = m.parent;
+      if (m !== hips && leg && isAncestor(m, leg)) this.mover = m;
       hips.getWorldPosition(this.hipsRest).sub(root.getWorldPosition(_v));
       const foot = bones.get('leftFoot') ?? bones.get('leftLowerLeg');
       const footY = foot ? foot.getWorldPosition(_v2).y : root.getWorldPosition(_v2).y;
@@ -187,7 +192,14 @@ export function retarget(src: RigPose, dst: RigPose): void {
       const k = dst.hipHeight / src.hipHeight;
       sBone.getWorldPosition(_v).sub(src.root.getWorldPosition(_v2)).sub(src.hipsRest).multiplyScalar(k);
       _v.add(dst.hipsRest).add(dst.root.getWorldPosition(_v2));
-      bone.position.copy(parent.worldToLocal(_v));
+      // Move the pelvis carrier (hips, or the ancestor that also carries the legs) so the hips land on the target.
+      const mover = dst.mover ?? bone;
+      const mp = mover.parent!;
+      mp.updateWorldMatrix(true, false);
+      mover.updateWorldMatrix(false, true);
+      _v.sub(bone.getWorldPosition(_v2)).add(mover.getWorldPosition(_v2));
+      mover.position.copy(mp.worldToLocal(_v));
+      mover.updateWorldMatrix(false, true);
     }
   }
 }
