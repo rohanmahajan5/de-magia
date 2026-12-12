@@ -244,6 +244,7 @@ export interface WorldPostOpts {
  * - 'high': full-res bloom + half-res on-demand distortion + mood grade + screen-space god rays
  */
 export class WorldPost {
+  readonly supported: boolean;
   readonly composer: EffectComposer;
   readonly bloom: UnrealBloomPass;
   private distort: WorldDistortPass;
@@ -269,7 +270,12 @@ export class WorldPost {
     private camera: THREE.PerspectiveCamera,
     opts: WorldPostOpts = {}
   ) {
-    this.quality = opts.initialQuality ?? 'low';
+    // UnrealBloomPass and our HDR/distortion targets require renderable RGBA16F.
+    // On WebGL 2 devices without EXT_color_buffer_float / EXT_color_buffer_half_float, fall back to direct rendering.
+    this.supported =
+      renderer.extensions.has('EXT_color_buffer_float') ||
+      renderer.extensions.has('EXT_color_buffer_half_float');
+    this.quality = this.supported ? (opts.initialQuality ?? 'low') : 'off';
     this.hasActiveFx = opts.hasActiveFx;
 
     const size = renderer.getSize(new THREE.Vector2());
@@ -303,8 +309,8 @@ export class WorldPost {
   }
 
   setQuality(q: PostQuality): void {
-    this.quality = q;
-    this.applyQuality(q);
+    this.quality = this.supported ? q : 'off';
+    this.applyQuality(this.quality);
     this.setMood(this.mood);
   }
 

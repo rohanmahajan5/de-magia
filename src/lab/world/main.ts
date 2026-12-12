@@ -310,8 +310,10 @@ const post = new WorldPost(renderer, scene, camera, {
 });
 function applyPostQuality(q: PostQuality): void {
   post.setQuality(q);
+  const actual = post.getQuality();
   document.querySelectorAll<HTMLButtonElement>('#switcher button[data-post]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.post === q);
+    b.classList.toggle('active', b.dataset.post === actual);
+    if (!post.supported && b.dataset.post !== 'off') b.disabled = true;
   });
 }
 const MOOD_FX: Record<MoodId, { style: FxStyle; body: number }> = {
@@ -1277,6 +1279,7 @@ async function init(): Promise<void> {
       applyPostQuality(b.dataset.post as PostQuality);
     };
   });
+  applyPostQuality(post.getQuality());
 
   addEventListener('keydown', (e) => {
     if (active && ['Space', 'KeyS', 'KeyD', 'KeyA', 'Tab'].includes(e.code)) e.preventDefault();
