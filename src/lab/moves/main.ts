@@ -76,7 +76,7 @@ function play(name: string, restart = true): void {
   next.clampWhenFinished = true;
   if (restart) next.reset();
   next.play();
-  if (current && current !== next) current.crossFadeTo(next, 0.15, false);
+  if (current && current !== next) current.stop();
   current = next;
   currentName = name;
   buttons.forEach((b, n) => b.classList.toggle('on', n === name));
