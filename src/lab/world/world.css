@@ -228,3 +228,32 @@ html, body, #view {
 #inv-spells h3 { color: var(--tree); }
 #inv-spells h3.current::after { content: ' (active, Tab to change)'; color: #9aa5b5; text-transform: none; letter-spacing: 0; }
 .inv-grid button.current { box-shadow: 0 0 0 2px #ffd26a; }
+
+#help { display: none; }
+#help.open { display: block; }
+#status { font-size: 11px; opacity: 0.55; }
+#tutorial {
+  position: fixed; left: 50%; top: 118px; transform: translateX(-50%); max-width: min(520px, 80vw); padding: 12px 18px;
+  background: rgba(14, 19, 30, 0.82); border: 1px solid rgba(255, 210, 106, 0.55); border-radius: 12px; text-align: center;
+  color: #f2f5fa; pointer-events: none; z-index: 6; backdrop-filter: blur(4px);
+}
+#tutorial.done { padding: 5px 12px; border-color: rgba(255, 255, 255, 0.15); background: rgba(14, 19, 30, 0.5); top: auto; bottom: 12px; left: auto; right: 14px; transform: none; }
+#tutorial .tut-n { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #ffd26a; margin-bottom: 5px; }
+#tutorial .tut-text { font-size: 17px; line-height: 1.5; }
+#tutorial .tut-skip { display: block; font-size: 11px; color: #9aa5b5; margin-top: 6px; }
+#tutorial.done .tut-skip { margin: 0; }
+#tutorial kbd, #loadout kbd {
+  display: inline-block; padding: 1px 6px; margin: 0 2px; border-radius: 5px; font: 600 0.82em ui-monospace, monospace;
+  background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.3); color: #fff;
+}
+#loadout {
+  position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); display: flex; gap: 18px; pointer-events: none; z-index: 5;
+}
+#loadout .lo-group { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px; background: rgba(14, 19, 30, 0.6); }
+#loadout .lo-title { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #9aa5b5; margin-right: 2px; }
+#loadout .slot {
+  padding: 6px 11px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #8f9aab;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); white-space: nowrap;
+}
+#loadout .slot.on { color: #fff; background: rgba(78, 142, 247, 0.4); border-color: #a8caff; }
+#loadout .lo-group[style] .slot.on { background: color-mix(in srgb, var(--tree) 35%, transparent); border-color: var(--tree); }

@@ -307,6 +307,11 @@ export class WeaponsRig {
    * Over-the-right-shoulder reticle puts the right arm closest to the reticle line,
    * so Staff and Fists cast with the right arm; Sword frees the left arm if needed.
    */
+  /** Sword group for a character; its local +Y runs along the blade. */
+  getSwordRoot(char: CharId): THREE.Object3D | undefined {
+    return this.rigs[char]?.swordRoot;
+  }
+
   getSpellArm(weapon: Weapon): SpellArm {
     return weapon === 'sword' ? 'left' : 'right';
   }

@@ -68,6 +68,22 @@ const TREES: { id: TreeId; label: string; color: number; abilities: SpellId[]; c
   { id: 'vedic', label: 'Vedic', color: 0xffb04a, abilities: ['bolt', 'burst', 'sigil'], cycle: ['bolt', 'burst'] },
   { id: 'daoist', label: 'Daoist', color: 0x7fe6b8, abilities: ['bolt', 'lightning', 'phalanx', 'sigil'], cycle: ['bolt', 'lightning'] },
 ];
+const TUTORIAL: { on: string; text: string }[] = [
+  { on: 'move', text: 'Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and look with the mouse. Hold <kbd>Shift</kbd> to sprint.' },
+  { on: 'roll', text: 'Tap <kbd>Shift</kbd> to roll. Rolling through an attack avoids it.' },
+  { on: 'weapon-sword', text: 'Press <kbd>2</kbd> to draw the Sword. (<kbd>1</kbd> Fists, <kbd>3</kbd> Staff; the bar at the bottom shows what you hold.)' },
+  { on: 'melee-quick', text: 'Tap <kbd>Left click</kbd> to slash. Keep tapping for a 3-hit combo.' },
+  { on: 'melee-charged', text: 'Hold <kbd>Left click</kbd>, then release, for a heavy attack. Longer hold hits harder.' },
+  { on: 'guard', text: 'Hold <kbd>Right click</kbd> to guard. Flick the mouse left, up or right to match the red arrow on the enemy.' },
+  { on: 'melee-stance', text: 'While guarding, <kbd>Left click</kbd> for a different attack.' },
+  { on: 'weapon-staff', text: 'Press <kbd>3</kbd> for the Staff. It casts your current ability.' },
+  { on: 'cast-quick', text: 'Tap <kbd>Left click</kbd> for a quick throw at the dot. It is less accurate while you run.' },
+  { on: 'cast-aimed', text: 'Hold <kbd>Right click</kbd> to aim over the shoulder, then <kbd>Left click</kbd> for an accurate cast.' },
+  { on: 'ability', text: 'Press <kbd>E</kbd> to switch to the next ability in this tree.' },
+  { on: 'tree', text: 'Press <kbd>Tab</kbd> to switch tree: Kabbalah, Vedic, Daoist. Each has its own abilities.' },
+  { on: 'inventory', text: 'Press <kbd>I</kbd> for the inventory. Click abilities there to choose which ones <kbd>E</kbd> cycles through.' },
+  { on: 'lock', text: 'Click the <kbd>Middle mouse</kbd> button to lock on to the enemy. Click again to release.' },
+];
 type MoodId = 'teyvat' | 'erdtree' | 'glintstone';
 
 const view = document.getElementById('view')!;
@@ -543,6 +559,72 @@ class Animator {
   }
 }
 
+/** Ribbon swept by the real blade: each frame adds the blade's base and tip, so the arc is the swing itself. */
+class BladeTrail {
+  mesh: THREE.Mesh;
+  private pos: Float32Array;
+  private alpha: Float32Array;
+  private ages: number[] = [];
+  private pts: THREE.Vector3[] = [];
+  private static N = 28;
+  private static LIFE = 0.2;
+
+  constructor() {
+    const n = BladeTrail.N;
+    this.pos = new Float32Array(n * 2 * 3);
+    this.alpha = new Float32Array(n * 2);
+    const idx: number[] = [];
+    for (let i = 0; i < n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
+    g.setIndex(idx);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xffffff) } },
+      vertexShader: 'attribute float aAlpha; varying float vA; varying float vEdge; void main(){ vA = aAlpha; vEdge = mod(float(gl_VertexID), 2.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; varying float vA; varying float vEdge; void main(){ float e = smoothstep(0.0, 1.0, vEdge); gl_FragColor = vec4(mix(uColor, vec3(1.0), e * e * 0.7) * (0.5 + 1.6 * e * e), vA * (0.15 + 0.85 * e)); }',
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+  }
+
+  /** Pass base/tip while swinging; pass nothing to let the ribbon fade out. */
+  update(dt: number, color: number, base?: THREE.Vector3, tip?: THREE.Vector3): void {
+    for (let i = 0; i < this.ages.length; i++) this.ages[i] += dt;
+    while (this.ages.length && this.ages[0] > BladeTrail.LIFE) {
+      this.ages.shift();
+      this.pts.splice(0, 2);
+    }
+    if (base && tip) {
+      this.ages.push(0);
+      this.pts.push(base.clone(), tip.clone());
+      if (this.ages.length > BladeTrail.N) {
+        this.ages.shift();
+        this.pts.splice(0, 2);
+      }
+    }
+    const n = this.ages.length;
+    for (let i = 0; i < BladeTrail.N; i++) {
+      const j = Math.min(i, n - 1);
+      for (let k = 0; k < 2; k++) {
+        const p = j >= 0 ? this.pts[j * 2 + k] : undefined;
+        this.pos.set(p ? [p.x, p.y, p.z] : [0, 0, 0], (i * 2 + k) * 3);
+        this.alpha[i * 2 + k] = j >= 0 && i < n ? 1 - this.ages[j] / BladeTrail.LIFE : 0;
+      }
+    }
+    this.mesh.visible = n > 1;
+    const g = this.mesh.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.aAlpha.needsUpdate = true;
+    (this.mesh.material as THREE.ShaderMaterial).uniforms.uColor.value.set(color);
+  }
+}
+
 const UPPER_TRACK = /^DEF-(head|neck|f_|thumb|hand|forearm|upper_arm|shoulder|spine00[1-3])/;
 const UPPER_WEIGHT = 30;
 
@@ -974,6 +1056,12 @@ async function init(): Promise<void> {
   const cycles = TREES.map((t) => new Set<SpellId>(t.cycle));
   const lastInTree: SpellId[] = TREES.map((t) => t.cycle[0]);
   let attackUpper = false;
+  let bladeTrailBoost = 1;
+  const bladeTrail = new BladeTrail();
+  scene.add(bladeTrail.mesh);
+  const bladeLen: Partial<Record<CharId, number>> = {};
+  const bladeBase = new THREE.Vector3();
+  const bladeTip = new THREE.Vector3();
   let torsoTwist = 0;
   let torsoTwistTarget = 0;
   let wheelOpen = false;
@@ -1049,8 +1137,8 @@ async function init(): Promise<void> {
   }
 
   function slashFx(scale = 1): void {
-    const y = yaw;
-    fx.play('slash', { life: 0.9, pool: 3, params: { color: hex(MOODS[currentMood].spellColor), scale }, place: (h) => { h.position.copy(player.position); h.rotation.y = y; } });
+    // The arc is drawn by bladeTrail from the blade's real motion; this only widens it for heavy swings.
+    bladeTrailBoost = scale;
   }
 
   function slam(power: number): void {
@@ -1130,6 +1218,7 @@ async function init(): Promise<void> {
   /** hold = the button was held past the tap window; charge is 0..1 of the full charge time. */
   function startAttack(hold: boolean, charge: number): void {
     if (anim.busy || !grounded || dashT > 0) return;
+    tut(weapon === 'staff' ? (aiming ? 'cast-aimed' : hold ? 'cast-charged' : 'cast-quick') : stance ? 'melee-stance' : hold ? 'melee-charged' : 'melee-quick');
     const now = performance.now();
     if (now - lastAttackAt > 1100) {
       swordCombo = 0;
@@ -1278,6 +1367,7 @@ async function init(): Promise<void> {
     if (dir.lengthSq() < 0.01) dir.set(Math.sin(yaw), 0, Math.cos(yaw));
     dashDir.copy(dir.normalize());
     dashT = DASH_TIME;
+    tut('roll');
     yaw = Math.atan2(dashDir.x, dashDir.z);
     playWhoosh(1.4);
     anim.playOnce('Roll', 1.4583 / DASH_TIME, 0.06);
@@ -1332,11 +1422,18 @@ async function init(): Promise<void> {
     if (e.code === 'Tab') {
       e.preventDefault();
       setTree((treeIdx + 1) % TREES.length);
+      tut('tree');
     }
     if (e.code === 'KeyE') {
       const list = TREES[treeIdx].abilities.filter((a) => cycles[treeIdx].has(a));
       setSpell(list[(list.indexOf(spell) + 1) % list.length]);
+      tut('ability');
     }
+    if (e.code === 'KeyT') {
+      tutStep = tutStep >= TUTORIAL.length ? 0 : TUTORIAL.length;
+      renderTut();
+    }
+    if (e.code === 'KeyK') helpEl.classList.toggle('open');
     if (e.code === 'KeyQ' && !invOpen) openWheel();
     if (e.code === 'KeyI' || (e.code === 'Escape' && invOpen)) toggleInventory(!invOpen);
     if (e.code === 'Digit1') equip('fists');
@@ -1408,6 +1505,7 @@ async function init(): Promise<void> {
     if (e.button === 1) {
       e.preventDefault();
       locked = !locked && dummyDown <= 0;
+      tut('lock');
     }
     if (e.button === 2) rmbHeld = true;
     else if (e.button === 0) lmbDownAt = performance.now();
@@ -1441,7 +1539,40 @@ async function init(): Promise<void> {
   });
   const loadoutLabel = () => `${WEAPON_LABEL[weapon]} · ${TREES[treeIdx].label}: ${SPELL_LABEL[spell]}`;
 
+  const helpEl = document.getElementById('help')!;
+  const tutEl = document.getElementById('tutorial')!;
+  const loadoutEl = document.getElementById('loadout')!;
+  let tutStep = 0;
+  function renderTut(): void {
+    const step = TUTORIAL[tutStep];
+    tutEl.innerHTML = step
+      ? `<span class="tut-n">Tutorial ${tutStep + 1} / ${TUTORIAL.length}</span><div class="tut-text">${step.text}</div><span class="tut-skip"><kbd>T</kbd> skip tutorial</span>`
+      : `<span class="tut-skip"><kbd>T</kbd> replay tutorial · <kbd>K</kbd> all controls</span>`;
+    tutEl.classList.toggle('done', !step);
+  }
+  /** Reports a player action; the tutorial advances when it matches the current step. */
+  function tut(event: string): void {
+    if (TUTORIAL[tutStep]?.on !== event) return;
+    tutStep++;
+    renderTut();
+  }
+  function renderLoadout(): void {
+    const tree = TREES[treeIdx];
+    const col = `#${tree.color.toString(16).padStart(6, '0')}`;
+    const slots = (['fists', 'sword', 'staff'] as Weapon[])
+      .map((w, i) => `<div class="slot${w === weapon ? ' on' : ''}"><kbd>${i + 1}</kbd>${WEAPON_LABEL[w]}</div>`)
+      .join('');
+    const abil = tree.abilities
+      .filter((a) => cycles[treeIdx].has(a))
+      .map((a) => `<div class="slot${a === spell ? ' on' : ''}">${SPELL_LABEL[a]}</div>`)
+      .join('');
+    loadoutEl.innerHTML =
+      `<div class="lo-group"><span class="lo-title">Weapon</span>${slots}</div>` +
+      `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>Tab</kbd> Tree</span><div class="slot on tree">${tree.label}</div></div>` +
+      `<div class="lo-group" style="--tree:${col}"><span class="lo-title"><kbd>E</kbd> Ability${weapon === 'staff' ? '' : ' (staff)'}</span>${abil}</div>`;
+  }
   function refreshInventory(): void {
+    renderLoadout();
     invEl.querySelectorAll<HTMLElement>('[data-weapon]').forEach((b) => b.classList.toggle('active', b.dataset.weapon === weapon));
     invEl.querySelectorAll<HTMLElement>('[data-spell]').forEach((b) => {
       const t = Number(b.dataset.tree);
@@ -1453,6 +1584,7 @@ async function init(): Promise<void> {
   }
   function equip(w: Weapon): void {
     weapon = w;
+    tut(`weapon-${w}`);
     refreshInventory();
   }
   function setSpell(sp: SpellId): void {
@@ -1502,6 +1634,7 @@ async function init(): Promise<void> {
   }
 
   function toggleInventory(open: boolean): void {
+    if (open) tut('inventory');
     invOpen = open;
     invEl.classList.toggle('open', open);
     closeWheel(false);
@@ -1543,6 +1676,7 @@ async function init(): Promise<void> {
     invSpells.append(head, grid);
   });
   equip(weapon);
+  renderTut();
 
   addEventListener('contextmenu', (e) => e.preventDefault());
   document.getElementById('go')!.onclick = () => {
@@ -1831,6 +1965,8 @@ async function init(): Promise<void> {
       reticle.style.left = `${(p.x * 0.5 + 0.5) * innerWidth}px`;
       reticle.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
     } else reticle.style.display = 'none';
+    if (speed > 1) tut('move');
+    if (stance) tut('guard');
     const camWord = aiming ? 'Aiming' : stance ? 'Guard stance' : locked ? 'Locked on' : 'Free';
     const weaponLabel = loadoutLabel();
     const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
@@ -1897,6 +2033,30 @@ async function init(): Promise<void> {
       retargeter.apply();
     }
     weapons.postRetarget(poseInput);
+
+    const swordRoot = weapons.getSwordRoot(currentChar);
+    if (swordRoot && weapon === 'sword' && attackT >= 0) {
+      swordRoot.updateWorldMatrix(true, true);
+      let len = bladeLen[currentChar];
+      if (len === undefined) {
+        // Blade length along the sword's local +Y, measured once from its meshes.
+        const inv = swordRoot.matrixWorld.clone().invert();
+        const box = new THREE.Box3();
+        swordRoot.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.geometry.computeBoundingBox();
+          box.union(m.geometry.boundingBox!.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld)));
+        });
+        len = bladeLen[currentChar] = box.max.y;
+      }
+      bladeBase.set(0, len * 0.3, 0).applyMatrix4(swordRoot.matrixWorld);
+      bladeTip.set(0, len * Math.min(1.25, 0.9 + 0.1 * bladeTrailBoost), 0).applyMatrix4(swordRoot.matrixWorld);
+      bladeTrail.update(dt, MOODS[currentMood].spellColor, bladeBase, bladeTip);
+    } else {
+      bladeTrail.update(dt, MOODS[currentMood].spellColor);
+      bladeTrailBoost = 1;
+    }
   }
 
   renderer.setAnimationLoop(() => {
