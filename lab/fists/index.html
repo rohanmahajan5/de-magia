@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia — Fist Lab</title>
+    <link rel="stylesheet" href="/src/lab/fists/fists.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="vignette"></div>
+
+    <div id="bars">
+      <div class="bar me">
+        <div class="name">You <span id="trad-me" class="trad"></span><span id="score-me" class="pips"></span></div>
+        <div class="hp"><div class="lag" id="hp-me-lag"></div><div class="fill" id="hp-me"></div></div>
+        <div class="st"><div class="fill" id="st-me"></div></div>
+        <div class="fo"><div class="fill" id="fo-me"></div></div>
+      </div>
+      <div class="bar foe">
+        <div class="name"><span id="score-foe" class="pips"></span><span id="trad-foe" class="trad"></span> <span id="foe-name">Fighter</span></div>
+        <div class="hp"><div class="lag" id="hp-foe-lag"></div><div class="fill" id="hp-foe"></div></div>
+        <div class="st"><div class="fill" id="st-foe"></div></div>
+        <div class="fo"><div class="fill" id="fo-foe"></div></div>
+      </div>
+    </div>
+
+    <div id="callout"></div>
+    <div id="banner"></div>
+    <div id="next"></div>
+    <div id="log"></div>
+
+    <div id="panel">
+      <div class="row"><span class="label">Tuning</span><span id="tunings"></span><kbd>T</kbd></div>
+      <div class="note" id="tuning-note"></div>
+      <div class="row"><span class="label">Opponent</span><span id="levels"></span><kbd>Y</kbd></div>
+      <div class="row"><span class="label">Training</span><button id="passive">Opponent only defends</button><kbd>P</kbd><span class="help-key">&nbsp;<kbd>H</kbd> controls</span><a class="hub" href="/lab/">All Labs</a></div>
+    </div>
+
+    <div id="help">
+      <b>Hold left click</b> to charge, <b>drag</b> slightly left / up / right to pick the lane, <b>release</b> to throw &nbsp;·&nbsp; release with no drag cancels<br />
+      Quick release: jab left · cross top · hook right &nbsp;·&nbsp; charged past the kick mark: roundhouse left / right · front kick top (longer charge, faster and harder)<br />
+      <b>Right click + drag</b> throws a block into that lane the moment the drag picks it &nbsp;·&nbsp; just before impact is a <b>parry</b> &nbsp;·&nbsp; same lane, same moment: <b>clash</b><br />
+      <b>Right click during a kick wind-up</b> feints it &nbsp;·&nbsp; <b>E</b> grab (beats blocks, loses to strikes), LMB knee, flick picks throw side; E when grabbed breaks it<br />
+      <b>Space</b> + WASD dodge: slip a strike for a fast counter &nbsp;·&nbsp; WASD step &nbsp;·&nbsp; <span id="art-help"></span><br />
+      <span class="lane-key"><i style="background:#7fd8ff"></i>your strikes<i style="background:#ff5a3c"></i>theirs<i style="background:#fff"></i>block plates</span> &nbsp;·&nbsp; Esc frees the mouse
+    </div>
+
+    <div id="start">
+      <div>
+        <h1>Fist Lab</h1>
+        <p id="start-text">Loading…</p>
+        <div id="trad-pick">
+          <button data-t="kabbalah"><b>Kabbalah</b><span>Control. Art: bind the foe in straight silver lines; their wind-ups slow.</span></button>
+          <button data-t="vedic"><b>Vedic</b><span>Ranged. Art: a fire bolt thrown down a lane, blockable like a strike.</span></button>
+          <button data-t="daoist"><b>Daoist</b><span>Close range. Art: paper talismans on your fists drain stamina and heal.</span></button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/lab/fists/main.ts"></script>
+  </body>
+</html>
