@@ -175,7 +175,7 @@ export async function createSanctuary(o: { scene: THREE.Scene; hf: Heightfield; 
     if (kitMats.has(m.name)) return;
     kitMats.set(m.name, m);
     const k = m.name.split('_').pop()!;
-    if (m.emissiveMap && GLOW[k]) { m.emissive.setHex(GLOW[k]); m.emissiveIntensity = m.name.startsWith('medallion') ? 3.2 : 2.6; glowMats.push({ m, base: m.emissiveIntensity }); }
+    if (m.emissiveMap && GLOW[k]) { m.emissive.setHex(GLOW[k]); m.emissiveIntensity = m.name.startsWith('medallion') ? 0.8 : 2.6; glowMats.push({ m, base: m.emissiveIntensity }); }
     else if (m.name.startsWith('glow_')) { m.color.multiplyScalar(0.35); m.emissiveIntensity = 1.0; glowMats.push({ m, base: 1 }); }
     else if (m.emissiveIntensity > 0 && (m.emissive.r + m.emissive.g + m.emissive.b > 0 || m.emissiveMap)) glowMats.push({ m, base: m.emissiveIntensity });
   });
