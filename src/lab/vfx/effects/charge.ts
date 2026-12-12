@@ -83,7 +83,7 @@ export function createCharge(ctx: FxContext): Effect {
       flash.material.uniforms.uRadius.value = 0.05 + 0.85 * ease.out5(r);
       flash.material.uniforms.uWidth.value = 0.1;
       flash.material.uniforms.uOpacity.value = r > 0 && r < 1 ? 1 - r : 0;
-      driveLight(ctx, at, p.color, (6 + 30 * k) * p.intensity * (r > 0 ? 1.5 : 1));
+      if (r < 1) driveLight(ctx, at, p.color, (6 + 30 * k) * p.intensity * (r > 0 ? 1.5 : 1));
       t += dt;
     },
     dispose() { disposeTree(root); },
