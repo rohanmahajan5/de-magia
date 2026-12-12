@@ -1092,6 +1092,8 @@ async function init(): Promise<void> {
       locked = true;
       if (weapon !== 'sword') equip('sword');
       interruptAttack();
+      pendingHits.length = 0;
+      beamT = -1;
       anim.resetForExternal();
     },
     onExit: (outYaw, outPitch) => {
