@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>De Magia lab: sky, atmosphere, weather</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 13px/1.4 system-ui, sans-serif; color: #fff; }
+      canvas { display: block; }
+      #hud { position: fixed; left: 12px; bottom: 10px; max-width: 46vw; text-shadow: 0 1px 3px #000; pointer-events: none; }
+      #hud b { font-size: 15px; }
+      #hud small { opacity: 0.85; }
+    </style>
+  </head>
+  <body>
+    <div id="hud"><b id="title"></b><br /><small>Drag: look &middot; wheel: zoom &middot; WASD / QE: fly (Shift = fast) &middot; H: hide UI &middot; L: lightning strike</small></div>
+    <script type="module" src="/src/lab/sky/main.ts"></script>
+  </body>
+</html>
