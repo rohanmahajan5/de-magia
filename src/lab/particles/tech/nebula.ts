@@ -102,14 +102,15 @@ function build(effect: EffectId, p: Palette, m: number): Built {
         ])
         .setBehaviours([
           new Alpha(1, 0), new Color(hex(p.core), hex(p.mid)), new CurlNoise(0.012, 40),
-          new Vortex(new Vector3D(0, 0, 0), up, 0.6, 0, 400),
+          new Vortex(new Vector3D(0, 0, 0), up, 40, 0, 1),
         ])
         .setPosition({ x: 0, y: 120, z: 0 });
       return { emitters: [s] };
     }
     case 'stream': {
       const dir = STREAM_TO.clone().sub(STREAM_FROM).normalize();
-      const to = STREAM_TO.clone().sub(STREAM_FROM).multiplyScalar(CM);
+      const to = STREAM_TO.clone().multiplyScalar(CM);
+      const mid = STREAM_FROM.clone().add(STREAM_TO).multiplyScalar(CM / 2);
       const s = e()
         .setRate(new Rate(new Span(18 * m, 24 * m), 0.03))
         .setInitializers([
@@ -118,7 +119,8 @@ function build(effect: EffectId, p: Palette, m: number): Built {
         ])
         .setBehaviours([
           new Alpha(1, 0), new Color(hex(p.core), hex(p.edge)), new Scale(1, 0.4),
-          new Vortex(new Vector3D(to.x / 2, to.y / 2, to.z / 2), new Vector3D(dir.x, dir.y, dir.z), 6, 0, 400),
+          // behaviours work in system space, not relative to the emitter
+          new Vortex(new Vector3D(mid.x, mid.y, mid.z), new Vector3D(dir.x, dir.y, dir.z), 150, 0, 1),
           new Attraction(new Vector3D(to.x, to.y, to.z), 12, 500),
         ])
         .setPosition(at(STREAM_FROM));
