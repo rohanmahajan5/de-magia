@@ -67,9 +67,9 @@ controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
 const cam = q.get('cam')?.split(',').map(Number);
 // A camera given in the URL wins over the per-preset camera until the page is reloaded without it.
-const urlCam = cam?.length === 3;
-if (cam?.length === 3) camera.position.set(cam[0], cam[1], cam[2]);
 const tgt = q.get('tgt')?.split(',').map(Number);
+const urlCam = cam?.length === 3 || tgt?.length === 3;
+if (cam?.length === 3) camera.position.set(cam[0], cam[1], cam[2]);
 if (tgt?.length === 3) controls.target.set(tgt[0], tgt[1], tgt[2]);
 if (q.get('fov')) { camera.fov = +q.get('fov')!; }
 
