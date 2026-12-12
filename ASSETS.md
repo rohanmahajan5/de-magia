@@ -17,3 +17,6 @@
 | "Adventurer" by Quaternius (Poly Pizza), extra hero | `public/characters/polypizza/adventurer.glb` | https://poly.pizza/m/ZwF0K7WBmu | CC0-1.0 |
 | "Wizardus Maximus" by madtrollstudio (Poly Pizza), extra hero | `public/characters/polypizza/wizardus_maximus.glb` | https://poly.pizza/m/6oDxK0wqyL | CC-BY 3.0 |
 | "Wizard" by Polygonal Mind (Poly Pizza), static mesh rigged with `tools/rig_static.py` (Blender 4.2), extra hero "Hood Mage" | `public/characters/polypizza/wizard.glb` | https://poly.pizza/m/6kY9VaAfPv | CC0-1.0 |
+| Universal Animation Library 2 (Standard), Quaternius: `Melee_Hook`, `Hit_Knockback`, `LayToIdle`, `Idle_Shield_Break` used by `/lab/fists/` | `public/animsets/ual2/UAL2_Standard.glb` (already in the repo; licence in `LICENSE.txt` beside it) | https://quaternius.com | CC0-1.0 |
+| Kenney Impact Sounds (punch, body thud) and Kenney RPG Audio (cloth), used by `/lab/fists/` | `public/audio/fist/*_kenney_*.ogg` (already in the repo) | https://kenney.nl/assets/impact-sounds · https://kenney.nl/assets/rpg-audio | CC0-1.0 |
+| rubberduck "100 CC0 SFX" (hit, slam), used by `/lab/fists/` | `public/audio/fist/*_rubberduck_*.ogg` (already in the repo) | https://opengameart.org/content/100-cc0-sfx | CC0-1.0 |
