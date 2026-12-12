@@ -204,4 +204,12 @@ export class Sfx {
   warn(): void {
     this.tone(880, 0.09, 0.03, 'square');
   }
+  clash(): void {
+    for (const f of [1320, 1980, 2970, 4400]) this.tone(f, 0.55, 0.07, 'triangle');
+    this.burst(5800, 0.7, 0.11, 0.35, 'highpass');
+  }
+  imbue(): void {
+    this.tone(520, 0.32, 0.06, 'sine');
+    this.tone(780, 0.38, 0.05, 'triangle');
+  }
 }
