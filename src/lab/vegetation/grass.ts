@@ -27,7 +27,7 @@ export interface GrassOpts {
   height?: [number, number]; width?: [number, number];
   /** 0..1 keep probability at a position; lets exhibits carve paths / clearings. */
   mask?: (x: number, z: number) => number;
-  base?: THREE.BufferGeometry; // blade (default) or a tuft mesh; must have uv.y = height fraction
+  base?: THREE.BufferGeometry; // blade (default) or a tuft mesh standing on y = 0
   centreBias?: number; // <1 packs more instances near the middle where the camera is
   seed?: number;
 }
@@ -39,7 +39,13 @@ export function makeGrass(o: GrassOpts): THREE.Mesh {
   const rnd = mulberry(o.seed ?? 1);
   const base = o.base ?? bladeGeometry();
   const g = new THREE.InstancedBufferGeometry();
-  g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv);
+  g.index = base.index; g.setAttribute('position', base.attributes.position);
+  if (o.base) {
+    // glTF flips V, so take the height fraction from the mesh itself instead of trusting its UVs
+    const p = base.attributes.position; let top = 1e-6; for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+    const uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) uv[i * 2 + 1] = Math.max(0, p.getY(i) / top);
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  } else g.setAttribute('uv', base.attributes.uv);
   const off = new Float32Array(o.count * 3), par = new Float32Array(o.count * 4);
   const [h0, h1] = o.height ?? [0.35, 0.8]; const [w0, w1] = o.width ?? [0.05, 0.09];
   let n = 0;
