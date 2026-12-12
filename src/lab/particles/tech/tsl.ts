@@ -134,14 +134,18 @@ async function create(effect: EffectId, ctx: Ctx): Promise<Instance> {
   ctx.scene.add(mesh);
 
   let last = -1e9;
+  // particle ages advance by the clamped step, so the re-fire timer must too
+  let sim = 0;
   return {
     update(dt, time) {
+      const step = Math.min(dt, 0.05);
+      sim += step;
       uFire.value = 0;
-      if (p.oneShot && time - last > RETRIGGER) {
-        last = time;
+      if (p.oneShot && sim - last > RETRIGGER) {
+        last = sim;
         uFire.value = 1;
       }
-      uDt.value = Math.min(dt, 0.05);
+      uDt.value = step;
       uTime.value = time;
       uSeed.value = Math.floor(Math.random() * 1e6);
       renderer.compute(update);

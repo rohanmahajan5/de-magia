@@ -125,15 +125,19 @@ function create(effect: EffectId, ctx: Ctx): Instance {
   ctx.scene.add(mesh);
 
   let last = -1e9;
+  // particle ages advance by the clamped step, so the re-fire timer must too
+  let sim = 0;
   return {
     update(dt, time) {
+      const step = Math.min(dt, 0.05);
+      sim += step;
       let fire = 0;
-      if (preset.oneShot && time - last > RETRIGGER) {
-        last = time;
+      if (preset.oneShot && sim - last > RETRIGGER) {
+        last = sim;
         fire = 1;
       }
       for (const v of [posVar, velVar]) {
-        v.material.uniforms.uDt.value = Math.min(dt, 0.05);
+        v.material.uniforms.uDt.value = step;
         v.material.uniforms.uTime.value = time;
         v.material.uniforms.uFire.value = fire;
       }
