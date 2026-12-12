@@ -344,6 +344,7 @@ async function init(): Promise<void> {
     if (e.code === 'KeyT') setTuning(TUNINGS[(TUNINGS.indexOf(tuning) + 1) % TUNINGS.length]);
     if (e.code === 'KeyY') setLevel((levelIx + 1) % AI_LEVELS.length);
     if (e.code === 'KeyP') setPassive(!ai.passive);
+    if (e.code === 'KeyH') document.body.classList.toggle('help-open');
     if (auto || !started || roundOver > 0) return;
     if (e.code === 'Space') {
       e.preventDefault();

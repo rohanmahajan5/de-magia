@@ -104,4 +104,9 @@ b.gold { color: #ffd35a !important; }
 #trad-pick button[data-t="kabbalah"] b { color: #a9c8ff; }
 #trad-pick button[data-t="vedic"] b { color: #ffa726; }
 #trad-pick button[data-t="daoist"] b { color: #3fd99a; }
-@media (max-width: 1100px) { #help { display: none; } }
+@media (max-width: 1100px) {
+  #help { display: none; }
+  body.help-open #help { display: block; left: 16px; right: 16px; top: 64px; bottom: auto; text-align: left; }
+}
+#panel .help-key { display: none; font-size: 12px; opacity: .8; }
+@media (max-width: 1100px) { #panel .help-key { display: inline; } }
