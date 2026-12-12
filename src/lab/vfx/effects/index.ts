@@ -13,6 +13,7 @@ import { dissolve } from './dissolve';
 import { phalanx } from './phalanx';
 import { distortion } from './distortion';
 import { ambient, fog, godrays } from './atmosphere';
+import { SPELL_EFFECTS } from './spells';
 
 export const EFFECTS: EffectDef[] = [
   projectile, charge, impact, slash, shockwave, beam, lightning,
@@ -21,6 +22,7 @@ export const EFFECTS: EffectDef[] = [
   phalanx, dissolve,
   distortion,
   fog, ambient, godrays,
+  ...SPELL_EFFECTS,
 ];
 
 export { createProjectile } from './projectile';
