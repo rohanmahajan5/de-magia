@@ -284,12 +284,28 @@ export class TraditionVfx {
     this.items.push({ obj, life: 0, maxLife, update });
   }
 
+  private disposeObject(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const meshLike = obj as THREE.Object3D & {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      if (meshLike.geometry) meshLike.geometry.dispose();
+      if (Array.isArray(meshLike.material)) {
+        for (const m of meshLike.material) m.dispose();
+      } else if (meshLike.material) {
+        meshLike.material.dispose();
+      }
+    });
+  }
+
   update(dt: number): void {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.life += dt;
       if (it.life >= it.maxLife) {
         this.group.remove(it.obj);
+        this.disposeObject(it.obj);
         this.items.splice(i, 1);
       } else {
         it.update(it.life / it.maxLife, dt);
