@@ -1794,6 +1794,7 @@ async function init(): Promise<void> {
 
     if (active) duel.update(dt, { stance, yaw, attacking: attackT >= 0, dodging: dashT > 0 });
     dummyDown = duel.down ? 1 : 0;
+    if (dummyDown > 0 && locked) locked = false;
 
     // Camera
     aimBlend = THREE.MathUtils.damp(aimBlend, aiming ? 1 : stance ? 0.4 : 0, 12, dt);
