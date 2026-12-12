@@ -17,7 +17,7 @@ const DASH_TIME = 0.55;
 const TAP_MS = 180;
 const MELEE_REACH = 2.3;
 
-type Weapon = 'fists' | 'sword';
+type Weapon = 'fists' | 'sword' | 'staff';
 
 const view = document.getElementById('view')!;
 const statusEl = document.getElementById('status')!;
@@ -148,10 +148,11 @@ let shiftDownAt = 0;
 let sprintHeld = false;
 let punchAlt = false;
 
-interface Bolt { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }
+interface Bolt { mesh: THREE.Mesh; vel: THREE.Vector3; life: number; dmg: number }
 const bolts: Bolt[] = [];
 const boltGeo = new THREE.SphereGeometry(0.16, 16, 12);
 const boltMat = new THREE.MeshBasicMaterial({ color: 0x8fd0ff });
+const kiBoltMat = new THREE.MeshBasicMaterial({ color: 0xffcf6e });
 
 const tmp = new THREE.Vector3();
 const raycaster = new THREE.Raycaster();
@@ -273,10 +274,12 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   let attackT = -1; // time since current attack began, -1 when idle
   let attackHitAt = 0;
   let attackDamage = 0;
-  let attackIsSpell = false;
+  let attackReach = MELEE_REACH;
+  let attackKind: 'melee' | 'spell' | 'ki' = 'melee';
+  let attackBoltSpeed = 30;
   let attackResolved = true;
 
-  // Placeholder blade so the sword swing reads; real weapons come from the art work.
+  // Placeholder weapons so each kit reads; real weapons come from the art work.
   const sword = new THREE.Group();
   const blade = new THREE.Mesh(
     new THREE.BoxGeometry(0.045, 0.95, 0.012),
@@ -288,6 +291,23 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.2), new THREE.MeshStandardMaterial({ color: 0x3a2a1c }));
   sword.add(blade, guard, grip);
   sword.traverse((n) => ((n as THREE.Mesh).castShadow = true));
+
+  const staff = new THREE.Group();
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.016, 0.02, 1.45, 10),
+    new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.7 })
+  );
+  shaft.position.y = 0.55;
+  const orb = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.095, 1),
+    new THREE.MeshStandardMaterial({ color: 0x9be0ff, emissive: 0x4ca8ff, emissiveIntensity: 1.4, roughness: 0.2 })
+  );
+  orb.position.y = 1.32;
+  const staffTip = new THREE.Object3D();
+  staffTip.position.y = 1.36;
+  staff.add(shaft, orb, staffTip);
+  staff.traverse((n) => ((n as THREE.Mesh).castShadow = true));
+
   let hand: THREE.Object3D | undefined;
   const bones = new Map<string, THREE.Bone>();
   body.traverse((n) => {
@@ -295,6 +315,13 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     if (/hand\.?R$/i.test(n.name)) hand = n;
   });
   hand?.add(sword);
+  hand?.add(staff);
+  const spineBones = ['DEF-spine.001', 'DEF-spine.002', 'DEF-spine.003']
+    .map((n) => bones.get(n))
+    .filter((b): b is THREE.Bone => !!b);
+  const upperArmR = bones.get('DEF-upper_arm.R');
+  const forearmR = bones.get('DEF-forearm.R');
+  const handR = bones.get('DEF-hand.R');
 
   // Measure actual stance-foot travel speed per locomotion clip so movement matches the feet.
   const clipByName = new Map(gltf.animations.map((c) => [c.name, c]));
@@ -385,27 +412,57 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     return raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 60);
   }
 
-  function startAttack(spell: boolean): void {
+  function startAttack(heavy: boolean): void {
     if (anim.busy || !grounded || dashT > 0) return;
-    attackIsSpell = spell;
     attackResolved = false;
     attackT = 0;
-    if (spell) {
-      attackHitAt = 0.18;
-      spellAimPoint.copy(computeAimPoint());
-      anim.playOnce('Spell_Simple_Shoot', 1, 0.08, () => (attackT = -1));
-    } else if (weapon === 'sword') {
-      attackHitAt = 0.45;
-      attackDamage = 34;
-      anim.playOnce('Sword_Attack', 1.5, 0.08, () => (attackT = -1));
-    } else {
-      punchAlt = !punchAlt;
-      attackHitAt = 0.22;
-      attackDamage = 14;
-      anim.playOnce(punchAlt ? 'Punch_Jab' : 'Punch_Cross', 1.6, 0.06, () => (attackT = -1));
-    }
-    // Attacks aim at the target when locked on, otherwise where the camera looks.
+    attackReach = MELEE_REACH;
+    // Attacks aim at the target when locked on (unless over-the-shoulder aiming), otherwise where the camera looks.
     if (!locked || aiming) yaw = camYaw + Math.PI;
+    if (weapon === 'staff') {
+      attackKind = 'spell';
+      attackHitAt = 0.16;
+      attackDamage = heavy || aiming ? 28 : 16;
+      attackBoltSpeed = heavy || aiming ? 36 : 26;
+      spellAimPoint.copy(
+        !aiming && locked && dummyDown <= 0
+          ? new THREE.Vector3(dummy.position.x, 1.25, dummy.position.z)
+          : computeAimPoint()
+      );
+      anim.playOnce('Spell_Simple_Shoot', heavy || aiming ? 1.15 : 1.45, 0.07, () => (attackT = -1));
+    } else if (weapon === 'sword') {
+      attackKind = 'melee';
+      if (heavy) {
+        attackHitAt = 0.52;
+        attackDamage = 52;
+        attackReach = 2.85;
+        vel.set(Math.sin(yaw) * 6.5, 0, Math.cos(yaw) * 6.5);
+        anim.playOnce('Sword_Attack', 0.95, 0.08, () => (attackT = -1));
+      } else {
+        attackHitAt = 0.42;
+        attackDamage = 28;
+        anim.playOnce('Sword_Attack', 1.55, 0.07, () => (attackT = -1));
+      }
+    } else {
+      if (heavy) {
+        attackKind = 'ki';
+        attackHitAt = 0.26;
+        attackDamage = 26;
+        attackBoltSpeed = 20;
+        spellAimPoint.copy(
+          locked && dummyDown <= 0
+            ? new THREE.Vector3(dummy.position.x, 1.25, dummy.position.z)
+            : computeAimPoint()
+        );
+        anim.playOnce('Punch_Cross', 1.15, 0.07, () => (attackT = -1));
+      } else {
+        attackKind = 'melee';
+        punchAlt = !punchAlt;
+        attackHitAt = 0.2;
+        attackDamage = 14;
+        anim.playOnce(punchAlt ? 'Punch_Jab' : 'Punch_Cross', 1.65, 0.06, () => (attackT = -1));
+      }
+    }
   }
 
   function startDash(): void {
@@ -433,6 +490,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
   let firedWhileAiming = false;
   let aimBlend = 0;
   let landDip = 0;
+  let warpYaw = 0;
   let pointerLockBlocked = false;
   let lastMouseX: number | null = null;
   let lastMouseY: number | null = null;
@@ -464,8 +522,15 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
       grounded = false;
     }
     if (e.code === 'KeyQ') locked = !locked && dummyDown <= 0;
-    if (e.code === 'Digit1') weapon = 'fists';
-    if (e.code === 'Digit2') weapon = 'sword';
+    if (e.code === 'Digit1') {
+      weapon = 'fists';
+      aiming = false;
+    }
+    if (e.code === 'Digit2') {
+      weapon = 'sword';
+      aiming = false;
+    }
+    if (e.code === 'Digit3') weapon = 'staff';
     if (e.code === 'KeyF') {
       if (document.fullscreenElement) void document.exitFullscreen();
       else
@@ -514,8 +579,12 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     }
     if (document.pointerLockElement !== renderer.domElement) tryPointerLock();
     if (e.button === 2) {
-      aiming = true;
-      firedWhileAiming = false;
+      if (weapon === 'staff') {
+        aiming = true;
+        firedWhileAiming = false;
+      } else {
+        startAttack(true);
+      }
     } else if (e.button === 0) {
       if (aiming) {
         firedWhileAiming = true;
@@ -619,7 +688,24 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     else if (speed > 0.3) wantYaw = Math.atan2(vel.x, vel.z);
     const d = angleDelta(yaw, wantYaw);
     yaw += THREE.MathUtils.clamp(d, -TURN_RATE * dt, TURN_RATE * dt);
-    player.rotation.y = yaw;
+    // Orientation warping: when aiming or locked on, turn hips/legs toward travel direction
+    // (and play locomotion in reverse when backing up) while counter-twisting the spine so
+    // the upper body stays locked onto the reticle or target.
+    const wantWarp = (aiming || (locked && !sprintHeld)) && grounded && dashT <= 0 && !attacking && speed > 0.25;
+    let locoDir = 1;
+    let targetWarp = 0;
+    if (wantWarp) {
+      const travelYaw = Math.atan2(vel.x, vel.z);
+      const moveAngle = angleDelta(yaw, travelYaw);
+      if (Math.abs(moveAngle) > Math.PI * 0.6) {
+        locoDir = -1;
+        targetWarp = THREE.MathUtils.clamp(angleDelta(yaw, travelYaw + Math.PI), -1.15, 1.15);
+      } else {
+        targetWarp = THREE.MathUtils.clamp(moveAngle, -1.15, 1.15);
+      }
+    }
+    warpYaw = THREE.MathUtils.damp(warpYaw, targetWarp, 12, dt);
+    player.rotation.y = yaw + warpYaw;
     // Lean into turns and acceleration a little.
     body.rotation.z = THREE.MathUtils.damp(
       body.rotation.z,
@@ -632,28 +718,35 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     const walkCut = (SPEED.walk + SPEED.jog) * 0.5;
     const jogCut = (SPEED.jog + SPEED.sprint) * 0.5;
     if (!grounded) anim.setLoco('Jump_Loop', 1, 0.12);
-    else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
+    else if (crouch) anim.setLoco(speed > 0.25 ? 'Crouch_Fwd_Loop' : 'Crouch_Idle_Loop', speed > 0.25 ? locoDir * THREE.MathUtils.clamp(speed / clipSpeed.crouch, 0.6, 1.4) : 1);
     else if (speed < 0.25) anim.setLoco(aiming ? 'Spell_Simple_Idle_Loop' : weapon === 'sword' ? 'Sword_Idle' : 'Idle_Loop');
-    else if (speed < walkCut) anim.setLoco('Walk_Loop', THREE.MathUtils.clamp(speed / clipSpeed.walk, 0.55, 1.4));
-    else if (speed < jogCut) anim.setLoco('Jog_Fwd_Loop', THREE.MathUtils.clamp(speed / clipSpeed.jog, 0.7, 1.3));
+    else if (speed < walkCut) anim.setLoco('Walk_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.walk, 0.55, 1.4));
+    else if (speed < jogCut) anim.setLoco('Jog_Fwd_Loop', locoDir * THREE.MathUtils.clamp(speed / clipSpeed.jog, 0.7, 1.3));
     else anim.setLoco('Sprint_Loop', THREE.MathUtils.clamp(speed / clipSpeed.sprint, 0.75, 1.25));
 
     // Attack resolution
     sword.visible = weapon === 'sword';
+    staff.visible = weapon === 'staff';
     if (attackT >= 0) {
       attackT += dt;
       if (!attackResolved && attackT >= attackHitAt) {
         attackResolved = true;
-        if (attackIsSpell) {
-          const m = new THREE.Mesh(boltGeo, boltMat);
-          const spawn = hand ? hand.getWorldPosition(new THREE.Vector3()) : player.position.clone().setY(player.position.y + 1.35);
+        if (attackKind === 'spell' || attackKind === 'ki') {
+          const isKi = attackKind === 'ki';
+          const m = new THREE.Mesh(boltGeo, isKi ? kiBoltMat : boltMat);
+          const spawn =
+            !isKi && weapon === 'staff'
+              ? staffTip.getWorldPosition(new THREE.Vector3())
+              : hand
+                ? hand.getWorldPosition(new THREE.Vector3())
+                : player.position.clone().setY(player.position.y + 1.35);
           const shotDir = spellAimPoint.clone().sub(spawn).normalize();
           m.position.copy(spawn);
-          const light = new THREE.PointLight(0x8fd0ff, 6, 6);
+          const light = new THREE.PointLight(isKi ? 0xffcf6e : 0x8fd0ff, 6, 6);
           m.add(light);
           scene.add(m);
-          bolts.push({ mesh: m, vel: shotDir.multiplyScalar(30), life: 2.2 });
-        } else if (dist < MELEE_REACH && Math.abs(angleDelta(yaw, targetYaw)) < 0.9) hitDummy(attackDamage);
+          bolts.push({ mesh: m, vel: shotDir.multiplyScalar(attackBoltSpeed), life: isKi ? 0.9 : 2.2, dmg: attackDamage });
+        } else if (dist < attackReach && Math.abs(angleDelta(yaw, targetYaw)) < 0.95) hitDummy(attackDamage);
       }
     }
     for (let i = bolts.length - 1; i >= 0; i--) {
@@ -667,7 +760,7 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
         p.y <= 1.85 &&
         Math.hypot(p.x - dummy.position.x, p.z - dummy.position.z) < 0.55;
       const hitGround = p.y <= 0.12;
-      if (hitDummyNow) hitDummy(18);
+      if (hitDummyNow) hitDummy(b.dmg);
       if (hitDummyNow || hitGround || b.life <= 0) {
         scene.remove(b.mesh);
         bolts.splice(i, 1);
@@ -731,10 +824,35 @@ new GLTFLoader().load('/models/AnimationLibrary_Godot_Standard.gltf', (gltf) => 
     const camWord = aiming ? 'Aiming' : locked ? 'Locked on' : 'Free camera';
     const moveWord = !grounded ? 'Jumping' : dashT > 0 ? 'Dashing' : attacking ? 'Attacking' : crouch ? 'Crouching' : speed < 0.25 ? 'Standing' : sprintHeld ? 'Sprinting' : 'Running';
     const plNote = pointerLockBlocked && document.pointerLockElement !== renderer.domElement ? ' · Open in new tab for cursor lock' : '';
-    statusEl.textContent = `${camWord} · ${weapon === 'sword' ? 'Sword' : 'Fists'} · ${moveWord} · ${speed.toFixed(1)} m/s${plNote}`;
+    const weaponLabel = weapon === 'sword' ? 'Sword' : weapon === 'staff' ? 'Staff' : 'Fists';
+    statusEl.textContent = `${camWord} · ${weaponLabel} · ${moveWord} · ${speed.toFixed(1)} m/s${plNote}`;
 
     anim.mixer.update(dt);
     dummyAnim.mixer.update(dt);
+
+    // Counter-rotate the spine so upper body stays aimed while hips/legs stride along travel.
+    if (Math.abs(warpYaw) > 1e-3 && spineBones.length) {
+      player.updateMatrixWorld(true);
+      const weights = [0.4, 0.35, 0.25];
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      for (let i = 0; i < spineBones.length; i++) {
+        const q = new THREE.Quaternion().setFromAxisAngle(worldUp, -warpYaw * (weights[i] ?? 0.25));
+        applyWorldDelta(spineBones[i], q);
+      }
+    }
+
+    // Raise right (reticle-side) arm with staff toward the aim target while aiming.
+    if (aimBlend > 0.02 && weapon === 'staff' && upperArmR && forearmR && handR && dashT <= 0) {
+      player.updateMatrixWorld(true);
+      const shoulderPos = upperArmR.getWorldPosition(new THREE.Vector3());
+      const curArmDir = handR.getWorldPosition(new THREE.Vector3()).sub(shoulderPos).normalize();
+      const aimDir = computeAimPoint().sub(shoulderPos).normalize();
+      if (curArmDir.lengthSq() > 1e-4 && aimDir.lengthSq() > 1e-4) {
+        const fullDelta = new THREE.Quaternion().setFromUnitVectors(curArmDir, aimDir);
+        const partial = new THREE.Quaternion().slerp(fullDelta, aimBlend * 0.85);
+        applyWorldDelta(upperArmR, partial);
+      }
+    }
 
     // 2-bone analytical leg IK foot locking during ground contact to prevent sliding.
     if (footLocks.length) {
