@@ -157,7 +157,7 @@ export class FistAI {
       const left = f.T.grabStartup - f.stateT - L.react * rand(0.85, 1.2);
       if (left > 40 && Math.random() < L.block) {
         // jab the grabber as they reach, or step back out of it
-        if (Math.random() < 0.55 && me.state === 'idle') me.startAttack(pick(DIRS), false);
+        if (Math.random() < 0.55 && me.state === 'idle' && !this.passive) me.startAttack(pick(DIRS), false);
         else me.dodge(toFoe.clone().multiplyScalar(-1));
       }
     }
