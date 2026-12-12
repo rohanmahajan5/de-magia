@@ -97,6 +97,10 @@ export const DEFS: FxDef[] = [
         c.warn('three-good-godrays needs the single shadow-casting sun: set shadows to basic/pcfsoft (not off/csm).');
         return { passes: [] };
       }
+      if (c.renderer.shadowMap.type === THREE.VSMShadowMap) {
+        c.warn('three-good-godrays cannot read a VSM shadow map: set shadows to basic/pcfsoft.');
+        return { passes: [] };
+      }
       const pass = new GodraysPass(sun, c.camera, {
         density: +p.density, maxDensity: +p.maxDensity, distanceAttenuation: +p.attenuation,
         color: c.world.fogSunColor, raymarchSteps: +p.steps, blur: !!p.blur, gammaCorrection: false,
