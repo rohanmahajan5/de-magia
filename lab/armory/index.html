@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DE MAGIA · Weapon Armory</title>
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <header id="title">
+      <div class="title-row">
+        <h1>Weapon Armory</h1>
+        <a class="back-link" href="/lab/">← Lab Hub</a>
+      </div>
+      <p>Blueprints, 4-input movesets, and in-house Blender variants. Drag to orbit, scroll to zoom.</p>
+    </header>
+
+    <aside id="left-rail">
+      <div id="class-tabs" role="tablist" aria-label="Weapon blueprints"></div>
+      <div id="blueprint-note"></div>
+      <div id="variant-list" role="listbox" aria-label="Weapon variants"></div>
+    </aside>
+
+    <aside id="inspector" aria-live="polite"></aside>
+
+    <footer id="controls">
+      <div id="toggles">
+        <label><input type="checkbox" id="spin" checked /> Turntable <kbd>Space</kbd></label>
+        <label><input type="checkbox" id="bloom" checked /> Glow</label>
+        <label><input type="checkbox" id="wireframe" /> Wireframe</label>
+        <button type="button" id="reset-cam">Reset View <kbd>R</kbd></button>
+      </div>
+      <div class="key-hint"><kbd>1</kbd>–<kbd>3</kbd> Blueprint · <kbd>Q</kbd>/<kbd>E</kbd> Variant · Mouse drag orbit · Scroll zoom</div>
+    </footer>
+
+    <script type="module" src="/src/lab/armory/main.ts"></script>
+  </body>
+</html>
