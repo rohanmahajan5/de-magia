@@ -115,5 +115,8 @@ export class RippleSim {
     renderer.setRenderTarget(prevRT);
   }
 
-  dispose() { this.a.dispose(); this.b.dispose(); this.caustics.dispose(); this.step.dispose(); }
+  dispose() { this.a.dispose(); this.b.dispose(); this.caustics.dispose(); this.step.dispose();
+    this.stepMat.dispose(); this.causticMat.dispose();
+    (this.causticScene.children[0] as THREE.Mesh).geometry.dispose();
+  }
 }

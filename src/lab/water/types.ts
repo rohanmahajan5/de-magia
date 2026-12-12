@@ -28,5 +28,6 @@ export function disposeScene(scene: THREE.Scene) {
     m.geometry?.dispose?.();
     const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
     mats.forEach((x) => x.dispose());
+    (o as THREE.Light).shadow?.map?.dispose();
   });
 }
