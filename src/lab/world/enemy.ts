@@ -309,7 +309,9 @@ export class Duelist {
   private rangedCd = 2;
   private cast = 0;
 
-  constructor(private o: DuelistOptions, fighter: THREE.Object3D, katana: THREE.Object3D, private skin?: Skin) {
+  // `skeleton` is the animated fighter rig, without any `?enemy=` skin (whose bones may share its names).
+  constructor(private o: DuelistOptions, readonly skeleton: THREE.Object3D, katana: THREE.Object3D, private skin?: Skin) {
+    const fighter = skeleton;
     repaint(fighter);
     this.root.add(fighter);
     const tpose = o.clips.find((c) => c.name === 'A_TPose');

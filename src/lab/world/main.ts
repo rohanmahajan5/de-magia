@@ -1048,7 +1048,7 @@ async function init(): Promise<void> {
   }
   let dummyDown = 0;
 
-  const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.root }, { x: originX, z: originZ });
+  const physics = await WorldPhysics.create(scene, heightAt, { root: duel.root, skeletonRoot: duel.skeleton }, { x: originX, z: originZ });
 
   const hex = (c: number) => `#${new THREE.Color(c).getHexString()}`;
   function impactAt(pos: THREE.Vector3, color: number, scale = 1): void {
