@@ -442,7 +442,7 @@ export class Fighter {
    * - If thrown within `T.parryWindow` before impact on the matching lane, immediately PARRIES.
    * - Wrong lane or wrong moment -> expires into brief recovery and the hit goes through.
    */
-  throwBlock(dir: Dir): 'parry' | 'block' | 'none' {
+  throwBlock(dir: Dir, allowParry = true): 'parry' | 'block' | 'none' {
     if (this.dead) return 'none';
     if (this.state !== 'idle') return 'none';
 
@@ -453,6 +453,7 @@ export class Fighter {
 
     // Check immediate timed parry on matching lane within parryWindow
     if (
+      allowParry &&
       fa &&
       f.state === 'attack' &&
       fa.phase !== 'recover' &&

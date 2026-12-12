@@ -186,7 +186,7 @@ export class DuelAI {
           this.plan = 'none';
           return;
         } else if (this.plan === 'block' && imp <= me.T.blockActiveMs * 0.82) {
-          me.throwBlock(defDir);
+          me.throwBlock(defDir, false);
           this.plan = 'none';
           return;
         }
