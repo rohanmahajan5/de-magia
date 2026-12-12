@@ -818,7 +818,7 @@ export class Fighter {
     if (this.slowT > 0) this.slowT = Math.max(0, this.slowT - dt);
     if (this.staminaSealT > 0) this.staminaSealT = Math.max(0, this.staminaSealT - dt);
     if (this.gbVulnerableT > 0) this.gbVulnerableT = Math.max(0, this.gbVulnerableT - ms);
-    if (this.burnT > 0 && !this.dead) {
+    if (this.burnT > 0 && !this.dead && !f.dead) {
       this.burnT = Math.max(0, this.burnT - dt);
       this.hp = Math.max(0, this.hp - 4 * dt);
       if (this.hp <= 0) {
