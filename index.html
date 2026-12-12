@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DE MAGIA — Esoteric Combat Prototype</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="canvas-root"></div>
+
+    <!-- Vignette & hit flash -->
+    <div id="screen-vignette"></div>
+    <div id="hit-flash"></div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <!-- Top: Rival boss-style Elden Ring bar -->
+      <div id="rival-bar-wrap">
+        <div class="rival-header">
+          <span class="rival-name">VESPER OF THE BROKEN SEAL</span>
+          <span id="rival-stance-badge" class="stance-badge">RANGED · 14m</span>
+        </div>
+        <div class="bar-frame rival-hp-frame">
+          <div id="rival-hp-ghost" class="bar-ghost"></div>
+          <div id="rival-hp-fill" class="bar-fill hp-fill"></div>
+        </div>
+        <div class="rival-subbars">
+          <div class="bar-frame posture-frame">
+            <div id="rival-posture-fill" class="bar-fill posture-fill"></div>
+          </div>
+          <div id="rival-pathways" class="pathway-pills"></div>
+        </div>
+      </div>
+
+      <!-- Center: Lock-on reticle + For Honor-style melee 3-channel wheel -->
+      <div id="center-reticle">
+        <div id="melee-wheel" class="melee-wheel">
+          <svg viewBox="0 0 180 180" class="wheel-svg">
+            <!-- High sector -->
+            <path id="sector-high" class="wheel-sector" d="M 90 90 L 34 34 A 79 79 0 0 1 146 34 Z" />
+            <!-- Left sector -->
+            <path id="sector-left" class="wheel-sector" d="M 90 90 L 34 146 A 79 79 0 0 1 34 34 Z" />
+            <!-- Right sector -->
+            <path id="sector-right" class="wheel-sector" d="M 90 90 L 146 34 A 79 79 0 0 1 146 146 Z" />
+            <!-- Incoming threat arcs -->
+            <path id="threat-high" class="threat-arc" d="M 42 26 A 74 74 0 0 1 138 26" />
+            <path id="threat-left" class="threat-arc" d="M 26 138 A 74 74 0 0 1 26 42" />
+            <path id="threat-right" class="threat-arc" d="M 154 42 A 74 74 0 0 1 154 138" />
+            <circle cx="90" cy="90" r="18" class="wheel-core" />
+          </svg>
+          <span class="wheel-label label-high">HIGH</span>
+          <span class="wheel-label label-left">LEFT</span>
+          <span class="wheel-label label-right">RIGHT</span>
+        </div>
+        <div id="range-indicator" class="range-indicator">12m · RANGED</div>
+        <div id="combat-callout" class="combat-callout"></div>
+      </div>
+
+      <!-- Bottom Left: Player Vitality / Breath(Stamina) / Spirit + Pathway Disruption -->
+      <div id="player-vitals">
+        <div class="vital-row">
+          <span class="vital-label">VITALITY</span>
+          <div class="bar-frame player-hp-frame">
+            <div id="player-hp-ghost" class="bar-ghost"></div>
+            <div id="player-hp-fill" class="bar-fill hp-fill"></div>
+          </div>
+          <span id="player-hp-num" class="vital-num">100</span>
+        </div>
+        <div class="vital-row">
+          <span class="vital-label">PRANA</span>
+          <div class="bar-frame player-stam-frame">
+            <div id="player-stam-fill" class="bar-fill stam-fill"></div>
+          </div>
+          <span id="player-stam-num" class="vital-num">100</span>
+        </div>
+        <div class="vital-row">
+          <span class="vital-label">POSTURE</span>
+          <div class="bar-frame player-posture-frame">
+            <div id="player-posture-fill" class="bar-fill posture-fill"></div>
+          </div>
+          <span id="player-posture-num" class="vital-num">0</span>
+        </div>
+        <div id="player-pathways" class="pathway-pills"></div>
+      </div>
+
+      <!-- Bottom Center: 3 Tradition Arts -->
+      <div id="arts-dock">
+        <button class="art-slot" data-tradition="kabbalah" id="art-1">
+          <span class="art-key">1</span>
+          <span class="art-symbol">✡</span>
+          <span class="art-name">Gevurah Ray</span>
+          <span class="art-sub">Kabbalah</span>
+          <div class="art-cd" id="cd-kabbalah"></div>
+        </button>
+        <button class="art-slot" data-tradition="vedic" id="art-2">
+          <span class="art-key">2</span>
+          <span class="art-symbol">☸</span>
+          <span class="art-name">Agni Palm</span>
+          <span class="art-sub">Vedic</span>
+          <div class="art-cd" id="cd-vedic"></div>
+        </button>
+        <button class="art-slot" data-tradition="daoist" id="art-3">
+          <span class="art-key">3</span>
+          <span class="art-symbol">☯</span>
+          <span class="art-name">Qi Crescent</span>
+          <span class="art-sub">Daoist</span>
+          <div class="art-cd" id="cd-daoist"></div>
+        </button>
+      </div>
+
+      <!-- Bottom Right: Compact Controls & AI Mode -->
+      <div id="controls-panel">
+        <div class="controls-title">
+          <span>COMBAT CONTROLS</span>
+          <button id="btn-open-skills" class="hud-mini-btn">Skill Trees [Tab]</button>
+        </div>
+        <div class="controls-grid">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>Space</kbd> Dash</span>
+          <span><kbd>Mouse</kbd> / <kbd>J I L</kbd> Channel</span>
+          <span><kbd>LMB</kbd> Strike / Bolt</span>
+          <span><kbd>RMB</kbd> Heavy / Shatter</span>
+          <span><kbd>Shift</kbd> Block / Parry</span>
+          <span><kbd>Q</kbd> Guard Break</span>
+          <span><kbd>E</kbd> Feint Heavy</span>
+          <span><kbd>1 2 3</kbd> Tradition Arts</span>
+          <span><kbd>R</kbd> Reset Duel</span>
+        </div>
+        <div class="ai-row">
+          <span class="ai-label">Rival Style:</span>
+          <button class="ai-btn active" data-ai="duelist">Duelist</button>
+          <button class="ai-btn" data-ai="mystic">Mystic</button>
+          <button class="ai-btn" data-ai="aggressive">Aggressive</button>
+        </div>
+      </div>
+
+      <!-- Top Left: Combat Feed -->
+      <div id="combat-log"></div>
+    </div>
+
+    <!-- Start / Pointer Lock Overlay -->
+    <div id="start-overlay">
+      <div class="title-card">
+        <div class="title-eyebrow">ESOTERIC COMBAT PROTOTYPE</div>
+        <h1>DE MAGIA</h1>
+        <p class="title-sub">
+          Golden-twilight sanctuary combat uniting directional martial channels, long-range
+          arcane duels, destructible cover, and three esoteric skill traditions.
+        </p>
+        <div class="title-pillars">
+          <div class="pillar-chip kabbalah">
+            <strong>Kabbalah</strong>
+            <span>Sefirot beams, wards &amp; binding</span>
+          </div>
+          <div class="pillar-chip vedic">
+            <strong>Vedic / Yogic</strong>
+            <span>Breath parries, Agni strikes &amp; poise</span>
+          </div>
+          <div class="pillar-chip daoist">
+            <strong>Daoist / Neidan</strong>
+            <span>Qi crescents, deflection &amp; shadow-step</span>
+          </div>
+        </div>
+        <button id="btn-enter-duel" class="primary-btn">ENTER THE SANCTUARY</button>
+        <div class="title-hint">
+          Click to engage · Move mouse (or <kbd>J</kbd>/<kbd>I</kbd>/<kbd>L</kbd>) to shift Left / High / Right melee channel · Press <kbd>Tab</kbd> anytime for Skill Trees
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory / Defeat Banner -->
+    <div id="outcome-overlay" class="hidden">
+      <div class="outcome-card">
+        <div id="outcome-eyebrow" class="outcome-eyebrow">SANCTUARY DUEL</div>
+        <h2 id="outcome-title">PATHWAY SEVERED</h2>
+        <p id="outcome-stats"></p>
+        <div class="outcome-actions">
+          <button id="btn-rematch" class="primary-btn">REMATCH [R]</button>
+          <button id="btn-outcome-skills" class="secondary-btn">ESOTERIC TREES [Tab]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3-Tradition Skill Tree Drawer -->
+    <div id="skill-modal" class="hidden">
+      <div class="skill-sheet">
+        <div class="skill-header">
+          <div>
+            <div class="skill-eyebrow">ESOTERIC PATHWAYS</div>
+            <h2>THE THREE TRADITIONS</h2>
+          </div>
+          <div class="skill-header-right">
+            <div class="points-badge">
+              <span>ATTUNEMENT POINTS:</span>
+              <strong id="skill-points-val">4</strong>
+            </div>
+            <button id="btn-reset-skills" class="secondary-btn small">Reset</button>
+            <button id="btn-close-skills" class="primary-btn small">Resume Duel [Tab]</button>
+          </div>
+        </div>
+        <div id="skill-columns" class="skill-columns"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
