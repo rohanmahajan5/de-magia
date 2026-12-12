@@ -137,6 +137,7 @@ function selectMethod(id: MethodId): void {
 
 function beginCast(rng?: () => number): IncantSession {
   activeSession = createSession(method, tradition, rng);
+  $('verdict-drawer').classList.remove('open');
   document.body.classList.add('casting');
   scene.setCasting(true);
   overlay.resize();
