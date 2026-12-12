@@ -25,9 +25,13 @@ export function createWiggle(spring: boolean) {
       wiggles.push({ w, limp: g.sheet.limp });
     }
     const debug = new ChainDebug(scene, garments);
+    let acc = 0;
     return {
       update(dt) {
-        if (dt <= 0) return;
+        // wiggle ignores steps under 6 ms, so bank small steps (slow motion) until they add up.
+        acc += dt;
+        if (acc < 0.0065) return;
+        dt = acc; acc = 0;
         for (const { w, limp } of wiggles) {
           if (!spring) (w as WiggleBone).options.velocity = env.params.velocity * (1.6 - limp);
           w.update(dt);
