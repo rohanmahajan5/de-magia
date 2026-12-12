@@ -13,6 +13,8 @@ import { U as skyU } from '../sky/shared';
 import { renameUal2Clip } from '../animsets/retarget';
 import { Retargeter } from '../styles/retarget';
 import { FxRunner, type FxHandle } from './fx';
+import { WorldPost, type PostQuality } from './post';
+import type { PostPipeline } from '../vfx/core/post';
 import { applyParams, makeOrb } from '../vfx/effects/util';
 import { Ribbon } from '../vfx/core/trail';
 import { disposeTree, type FxParams, type FxStyle } from '../vfx/core/types';
@@ -306,6 +308,18 @@ let currentChar: CharId = 'vita';
 const sunVec = new THREE.Vector3(0.45, 0.78, 0.42).normalize();
 
 let fxRunner: FxRunner | null = null;
+const post = new WorldPost(renderer, scene, camera, {
+  initialQuality: 'low',
+  hasActiveFx: () => fxRunner?.hasActive() ?? false,
+});
+function applyPostQuality(q: PostQuality): void {
+  post.setQuality(q);
+  const actual = post.getQuality();
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-post]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.post === actual);
+    if (!post.supported && b.dataset.post !== 'off') b.disabled = true;
+  });
+}
 const MOOD_FX: Record<MoodId, { style: FxStyle; body: number }> = {
   teyvat: { style: 'radiant', body: 0.9 },
   erdtree: { style: 'radiant', body: 0.75 },
@@ -318,6 +332,7 @@ function applyMood(id: MoodId): void {
     fxRunner.style = MOOD_FX[id].style;
     fxRunner.setBody(MOOD_FX[id].body);
   }
+  post.setMood(id);
   const m = MOODS[id];
   const el = THREE.MathUtils.degToRad(m.sunElev);
   const az = THREE.MathUtils.degToRad(m.sunAzim);
@@ -688,7 +703,7 @@ async function init(): Promise<void> {
     loader.loadAsync('/inhouse/staff.glb'),
   ]);
 
-  const fx = await FxRunner.create(scene, camera);
+  const fx = await FxRunner.create(scene, camera, post as unknown as PostPipeline);
   fxRunner = fx;
   // One permanent light follows the newest bolt, so casting never changes the light count
   // (adding or removing a light makes three.js recompile every lit material).
@@ -1348,6 +1363,13 @@ async function init(): Promise<void> {
       applyChar(b.dataset.char as CharId);
     };
   });
+  document.querySelectorAll<HTMLButtonElement>('#switcher button[data-post]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      applyPostQuality(b.dataset.post as PostQuality);
+    };
+  });
+  applyPostQuality(post.getQuality());
 
   addEventListener('keydown', (e) => {
     if (active && ['Space', 'KeyS', 'KeyD', 'KeyA', 'Tab'].includes(e.code)) e.preventDefault();
@@ -1377,6 +1399,10 @@ async function init(): Promise<void> {
     }
     if (e.code === 'KeyH') {
       applyChar(currentChar === 'vita' ? 'mannequin' : 'vita');
+    }
+    if (e.code === 'KeyP') {
+      const order: PostQuality[] = ['off', 'low', 'high'];
+      applyPostQuality(order[(order.indexOf(post.getQuality()) + 1) % order.length]);
     }
     if (e.code === 'KeyF') {
       if (document.fullscreenElement) void document.exitFullscreen();
@@ -1943,7 +1969,8 @@ async function init(): Promise<void> {
       for (let i = 0; i < n; i++) step(scaled / n);
       fx.update(scaled);
     }
-    renderer.render(scene, camera);
+    post.updateLightShafts(skyU.uLightDir.value);
+    post.render();
   });
 }
 
@@ -1951,6 +1978,7 @@ function resize(): void {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  post.setSize(innerWidth, innerHeight);
 }
 addEventListener('resize', resize);
 resize();
