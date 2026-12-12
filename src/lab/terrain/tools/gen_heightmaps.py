@@ -203,15 +203,15 @@ def plateau(raw_only=False):
     rm, _ = path_mask([(-200, -80), (-130, -30), (-70, -64), (-10, -20), (60, -70), (120, -48), (200, -90)], 5, 11)
     h = h * (1 - rm) + (h.min() - 6 + 3 * fbm(44, 12, 3)) * rm
     raw = h.copy()
-    # raw (un-eroded) version kept for the before/after exhibit
+    pts = [(-190, 120), (-120, 96), (-60, 110), (0, 70), (50, 86), (110, 60), (190, 80)]
+    pm, samples = path_mask(pts, 1.8, 2.5)
+    # raw (un-eroded) version kept for the before/after exhibit; same trail, so erosion is the only difference
     z = np.zeros_like(h)
-    save('plateau_raw', raw, [z + 1, z, z, z])
+    save('plateau_raw', carve_path(raw, pm, 0.2), [z + 1, z, z, z])
     h = erode(h.copy(), 110000, 7, radius=3)
     print('  cells eroded > 8 m:', int((raw - h > 8).sum()))
     h = np.maximum(h, raw - 8)  # droplets occasionally dig runaway pits at cliff feet
     h = ndi.gaussian_filter(h, 0.6)
-    pts = [(-190, 120), (-120, 96), (-60, 110), (0, 70), (50, 86), (110, 60), (190, 80)]
-    pm, samples = path_mask(pts, 1.8, 2.5)
     h = carve_path(h, pm, 0.2)
     sl = slope_deg(h)
     d = raw - h
