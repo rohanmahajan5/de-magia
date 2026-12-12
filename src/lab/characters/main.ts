@@ -225,12 +225,14 @@ for (const group of [...new Set(CHARACTERS.map((c) => c.group))]) {
 weaponSel.appendChild(new Option('(empty hand)', ''));
 for (const w of WEAPONS) weaponSel.appendChild(new Option(w.name, w.id));
 
+let urlClip = params.get('a');
 function fillClips(): void {
   if (!current) return;
   const names = modeSel.value === 'ual' ? UAL_CLIPS : modeSel.value === 'own' ? current.clips.map((c) => c.name) : [];
   const keep = clipSel.value;
   clipSel.replaceChildren(...names.map((n) => new Option(n, n)));
-  const want = params.get('a') ?? keep;
+  const want = urlClip ?? keep;
+  urlClip = null;
   const def = modeSel.value === 'ual' ? (weaponDef ? 'Sword_Idle' : 'Spell_Simple_Idle_Loop') : names.find((n) => n === current!.def.defaultOwnClip || n.endsWith('|' + current!.def.defaultOwnClip)) ?? names.find((n) => /idle/i.test(n)) ?? names[0];
   clipSel.value = names.includes(want) ? want : names.includes(def ?? '') ? def! : names[0] ?? '';
   clipSel.disabled = names.length === 0;
