@@ -592,8 +592,6 @@ export class Fighter {
       a.held = true;
       this.spend(15);
       this.aiRelease = this.T.heavyStartup * this.speedMul() - this.T.strikeMs + holdExtraMs;
-    } else {
-      this.spend(8);
     }
   }
 
@@ -651,6 +649,7 @@ export class Fighter {
       flameMult,
       talismanMult,
     };
+    if (!held) this.spend(8);
     this.setState('attack', 0, spec.clip);
   }
 
