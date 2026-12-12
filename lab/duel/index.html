@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>De Magia — Duel Lab</title>
+    <title>De Magia — 3-Lane Duel Lab</title>
     <link rel="stylesheet" href="/src/lab/duel/duel.css" />
   </head>
   <body>
@@ -12,23 +12,35 @@
 
     <div id="bars">
       <div class="bar me">
-        <div class="name">You <span id="score-me" class="pips"></span></div>
+        <div class="name">You <span id="trad-me" class="trad-badge"></span> <span id="score-me" class="pips"></span></div>
         <div class="hp"><div class="lag" id="hp-me-lag"></div><div class="fill" id="hp-me"></div></div>
         <div class="st"><div class="fill" id="st-me"></div></div>
+        <div class="mp"><div class="fill" id="mp-me"></div></div>
+        <div class="statuses" id="status-me"></div>
       </div>
       <div class="bar foe">
-        <div class="name"><span id="score-foe" class="pips"></span> <span id="foe-name">Duelist</span></div>
+        <div class="name"><span id="score-foe" class="pips"></span> <span id="trad-foe" class="trad-badge"></span> <span id="foe-name">Duelist</span></div>
         <div class="hp"><div class="lag" id="hp-foe-lag"></div><div class="fill" id="hp-foe"></div></div>
         <div class="st"><div class="fill" id="st-foe"></div></div>
+        <div class="mp"><div class="fill" id="mp-foe"></div></div>
+        <div class="statuses" id="status-foe"></div>
       </div>
     </div>
 
-    <div class="guard" id="gw-foe"></div>
-    <div class="guard" id="gw-me"></div>
+    <!-- Projected onto the 3D space between the fighters (never a standing guard ring on one fighter) -->
+    <div id="lane-hud">
+      <div class="lane-node" id="ln-left"><span class="arrow">◀</span><span class="tag"></span></div>
+      <div class="lane-node" id="ln-top"><span class="arrow">▲</span><span class="tag"></span></div>
+      <div class="lane-node" id="ln-right"><span class="arrow">▶</span><span class="tag"></span></div>
+      <div id="ln-gb">GUARD BREAK</div>
+    </div>
+
     <div id="callout"></div>
     <div id="banner"></div>
 
     <div id="panel">
+      <div class="row"><span class="label">Tradition</span><span id="traditions"></span><kbd>1-3</kbd></div>
+      <div class="note" id="trad-note"></div>
       <div class="row"><span class="label">Tuning</span><span id="tunings"></span><kbd>T</kbd></div>
       <div class="note" id="tuning-note"></div>
       <div class="row"><span class="label">Opponent</span><span id="levels"></span><kbd>Y</kbd></div>
@@ -36,14 +48,22 @@
     </div>
 
     <div id="help">
-      <b>Hold right click</b> duel stance, locked on &nbsp;·&nbsp; <b>move mouse</b> left / up / right to set guard<br />
-      <b>Left click</b> light &nbsp;·&nbsp; <b>hold left click</b> heavy, longer hold hits harder<br />
-      <b>Block</b>: match the red side &nbsp;·&nbsp; <b>Parry</b>: release a heavy from the red side as it flashes<br />
-      <b>Feint</b>: let go of right click during a heavy wind-up &nbsp;·&nbsp; <b>Guard break</b>: tap right click<br />
-      WASD step &nbsp;·&nbsp; Space dodge &nbsp;·&nbsp; Esc frees the mouse
+      <b>3 Transient Lanes</b> (Left · Top · Right) in the space between fighters — no standing guard<br />
+      <b>Mouse flick + Left click</b> attack in lane (tap light · hold heavy · same-lane swings <b>clash</b>)<br />
+      <b>Mouse flick + Right click</b> timed block in lane · tight timing = <b>Parry</b><br />
+      <b>Right click / F</b> during heavy wind-up = <b>Feint</b> &nbsp;·&nbsp; <b>E / Middle click</b> = <b>Guard Break</b><br />
+      <b>Hold Q</b> imbue next attack with tradition magic (35 Mana) &nbsp;·&nbsp; <b>WASD</b> move · <b>Space</b> dodge
     </div>
 
-    <div id="start"><div><h1>Duel Lab</h1><p id="start-text">Loading…</p></div></div>
+    <div id="start">
+      <div class="start-card">
+        <h1>3-Lane Duel Lab</h1>
+        <p class="start-sub">Pick your magic tradition, then click <b>Enter Duel</b> to lock the mouse.</p>
+        <div id="start-trads" class="trad-cards"></div>
+        <button id="start-btn">Enter Duel</button>
+        <p id="start-text">Loading…</p>
+      </div>
+    </div>
     <script type="module" src="/src/lab/duel/main.ts"></script>
   </body>
 </html>
